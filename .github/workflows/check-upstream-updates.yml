@@ -265,48 +265,23 @@ jobs:
               return;
             }
             
-            // For efficiency, if multiple packages need building, build all at once
-            const packageList = packages.split(' ');
-            
-            if (packageList.length > 3) {
-              // If many packages need updating, trigger one build for all
-              console.log(`Triggering build for all ${packageList.length} packages on Alpine ${alpineVersion}`);
-              
-              await github.rest.actions.createWorkflowDispatch({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                workflow_id: 'build-packages.yml',
-                ref: 'main',
-                inputs: {
-                  package: 'all',
-                  alpine_version: alpineVersion
-                }
-              });
-              
-              console.log(`Triggered single build for all packages`);
-            } else {
-              // For few packages, trigger individual builds
-              for (const pkg of packageList) {
-                console.log(`Triggering build for ${pkg} on Alpine ${alpineVersion}`);
-                
-                await github.rest.actions.createWorkflowDispatch({
-                  owner: context.repo.owner,
-                  repo: context.repo.repo,
-                  workflow_id: 'build-packages.yml',
-                  ref: 'main',
-                  inputs: {
-                    package: pkg,
-                    alpine_version: alpineVersion
-                  }
-                });
-                
-                // Small delay between triggers to avoid rate limiting
-                await new Promise(resolve => setTimeout(resolve, 2000));
+            // One build for every package updated: builds share one
+            // concurrency group, which keeps a single waiting run, so
+            // separate builds queued at once would cancel each other
+            const packageList = packages.split(/\s+/).filter(Boolean);
+            console.log(`Triggering one build for ${packageList.join(', ')} on Alpine ${alpineVersion}`);
+            await github.rest.actions.createWorkflowDispatch({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: 'build-packages.yml',
+              ref: 'main',
+              inputs: {
+                package: 'all',
+                packages: packageList.join(' '),
+                alpine_version: alpineVersion
               }
-              
-              console.log(`Triggered builds for ${packageList.length} package(s)`);
-            }
-            
+            });
+
             // Add summary
             const summary = `## 🚀 Build Triggered\n\nTriggered builds for the following packages:\n${packageList.map(p => `- \`${p}\``).join('\n')}`;
             await core.summary.addRaw(summary).write();

@@ -21,6 +21,11 @@ on:
           - pocsagclients
           - wiringpi
           - ysfclients
+      packages:
+        description: 'Several packages, space separated (overrides package; used by the update check)'
+        required: false
+        default: ''
+        type: string
       alpine_version:
         description: 'Alpine version (or "all" for all versions)'
         required: true
@@ -112,8 +117,14 @@ jobs:
 
       - name: Determine packages to build
         id: packages
+        env:
+          PACKAGES_INPUT: ${{ github.event.inputs.packages }}
         run: |
-          if [ "${{ github.event.inputs.package }}" = "all" ] || [ -z "${{ github.event.inputs.package }}" ]; then
+          LIST=$(printf '%s' "$PACKAGES_INPUT" | tr -cs 'a-z0-9_-' ' ' | xargs)
+          if [ -n "$LIST" ]; then
+            # Several packages in one build (the update check)
+            PACKAGES="$LIST"
+          elif [ "${{ github.event.inputs.package }}" = "all" ] || [ -z "${{ github.event.inputs.package }}" ]; then
             # Find all packages
             PACKAGES=$(find packages/community -name APKBUILD -type f | cut -d'/' -f3 | sort -u | tr '\n' ' ')
           else
