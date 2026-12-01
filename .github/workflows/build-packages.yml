@@ -155,222 +155,240 @@ jobs:
             BUILD_NOARCH="no"
           fi
           
-          # Build each package
-          for PACKAGE in ${{ steps.packages.outputs.packages }}; do
-            echo "::group::Building $PACKAGE for $ARCH"
+          # Build each package on its own: one that fails is recorded and
+          # left out, and the others still build and publish.
+          RESULTS=repo/build-results.txt
+          : > "$RESULTS"
+          build_one() {
+            PACKAGE=$1
             
-            PACKAGE_DIR="packages/community/$PACKAGE"
-            if [ ! -d "$PACKAGE_DIR" ]; then
-              echo "Package directory $PACKAGE_DIR not found, skipping..."
-              continue
-            fi
+              PACKAGE_DIR="packages/community/$PACKAGE"
+              if [ ! -d "$PACKAGE_DIR" ]; then
+                echo "::error::Package directory $PACKAGE_DIR not found"
+                exit 1
+              fi
             
-            # Create temp directory for build
-            TEMP_DIR=$(mktemp -d)
-            trap "rm -rf $TEMP_DIR" EXIT
+              # Create temp directory for build
+              TEMP_DIR=$(mktemp -d)
+              trap "rm -rf $TEMP_DIR" EXIT
             
-            # Get primary git URL from APKBUILD
-            GITURL=$(grep "^giturl=" "$PACKAGE_DIR/APKBUILD" | head -1 | cut -d'"' -f2)
+              # Get primary git URL from APKBUILD
+              GITURL=$(grep "^giturl=" "$PACKAGE_DIR/APKBUILD" | head -1 | cut -d'"' -f2)
             
-            # Also check for secondary git URLs
-            MMDVM_CM_GITURL=$(grep "^mmdvm_cm_giturl=" "$PACKAGE_DIR/APKBUILD" | head -1 | cut -d'"' -f2)
-            DMRGATEWAY_GITURL=$(grep "^dmrgateway_giturl=" "$PACKAGE_DIR/APKBUILD" | head -1 | cut -d'"' -f2)
-            NXDNCLIENTS_GITURL=$(grep "^nxdnclients_giturl=" "$PACKAGE_DIR/APKBUILD" | head -1 | cut -d'"' -f2)
-            DSTARGATEWAY_GITURL=$(grep "^dstargateway_giturl=" "$PACKAGE_DIR/APKBUILD" | head -1 | cut -d'"' -f2)
+              # Also check for secondary git URLs
+              MMDVM_CM_GITURL=$(grep "^mmdvm_cm_giturl=" "$PACKAGE_DIR/APKBUILD" | head -1 | cut -d'"' -f2)
+              DMRGATEWAY_GITURL=$(grep "^dmrgateway_giturl=" "$PACKAGE_DIR/APKBUILD" | head -1 | cut -d'"' -f2)
+              NXDNCLIENTS_GITURL=$(grep "^nxdnclients_giturl=" "$PACKAGE_DIR/APKBUILD" | head -1 | cut -d'"' -f2)
+              DSTARGATEWAY_GITURL=$(grep "^dstargateway_giturl=" "$PACKAGE_DIR/APKBUILD" | head -1 | cut -d'"' -f2)
 
-            # Determine which URL to use for version detection
-            if [ -n "$GITURL" ]; then
-              echo "Primary git URL: $GITURL"
-              VERSION_URL="$GITURL"
-            elif [ -n "$DMRGATEWAY_GITURL" ]; then
-              echo "Using DMRGateway URL for version: $DMRGATEWAY_GITURL"
-              VERSION_URL="$DMRGATEWAY_GITURL"
-            elif [ -n "$NXDNCLIENTS_GITURL" ]; then
-              echo "Using NXDNClients URL for version: $NXDNCLIENTS_GITURL"
-              VERSION_URL="$NXDNCLIENTS_GITURL"
-            else
-              echo "No git URL found in APKBUILD, using date-based version"
-              VERSION_URL=""
-            fi
-            
-            # Clone and get version if URL exists
-            if [ -n "$VERSION_URL" ]; then
-              git clone --depth 50 "$VERSION_URL" "$TEMP_DIR/repo"
-              cd "$TEMP_DIR/repo"
-              GIT_COMMIT=$(git rev-parse --short HEAD)
-              COMMIT_DATE=$(git show -s --format=%cd --date=format:'%Y.%m.%d' HEAD)
-              # Use upstream VERSION file if present, otherwise use commit date
-              if [ -f "VERSION" ]; then
-                PKG_VERSION=$(cat VERSION | tr -d '[:space:]')
-                echo "Using upstream VERSION file: $PKG_VERSION"
+              # Determine which URL to use for version detection
+              if [ -n "$GITURL" ]; then
+                echo "Primary git URL: $GITURL"
+                VERSION_URL="$GITURL"
+              elif [ -n "$DMRGATEWAY_GITURL" ]; then
+                echo "Using DMRGateway URL for version: $DMRGATEWAY_GITURL"
+                VERSION_URL="$DMRGATEWAY_GITURL"
+              elif [ -n "$NXDNCLIENTS_GITURL" ]; then
+                echo "Using NXDNClients URL for version: $NXDNCLIENTS_GITURL"
+                VERSION_URL="$NXDNCLIENTS_GITURL"
               else
-                PKG_VERSION="${COMMIT_DATE}"
+                echo "No git URL found in APKBUILD, using date-based version"
+                VERSION_URL=""
               fi
-              cd - > /dev/null
-            else
-              GIT_COMMIT="unknown"
-              PKG_VERSION="$(date +%Y.%m.%d)"
-            fi
             
-            # Determine release number by checking ALL architectures and Alpine versions
-            PKG_RELEASE="0"
-            
-            # Check existing packages in gh-pages across ALL architectures (including noarch)
-            for CHECK_VERSION in 3.23 3.22; do
-              for CHECK_ARCH in x86_64 armhf aarch64 noarch; do
-                GH_PAGES_DIR="gh-pages-check/v${CHECK_VERSION}/community/${CHECK_ARCH}"
-                
-                if [ -d "$GH_PAGES_DIR" ]; then
-                  EXISTING_PACKAGES=$(ls -1 "$GH_PAGES_DIR/${PACKAGE}-${PKG_VERSION}-r"*.apk 2>/dev/null | sort -V || true)
-                  
-                  if [ -n "$EXISTING_PACKAGES" ]; then
-                    for PKG_FILE in $EXISTING_PACKAGES; do
-                      RELEASE_NUM=$(echo "$PKG_FILE" | sed -n "s/.*-r\([0-9]*\)\.apk/\1/p")
-                      if [ -n "$RELEASE_NUM" ] && [ "$RELEASE_NUM" -ge "$PKG_RELEASE" ]; then
-                        PKG_RELEASE=$RELEASE_NUM
-                      fi
-                    done
-                  fi
+              # Clone and get version if URL exists
+              if [ -n "$VERSION_URL" ]; then
+                git clone --depth 50 "$VERSION_URL" "$TEMP_DIR/repo"
+                cd "$TEMP_DIR/repo"
+                GIT_COMMIT=$(git rev-parse --short HEAD)
+                COMMIT_DATE=$(git show -s --format=%cd --date=format:'%Y.%m.%d' HEAD)
+                # Use upstream VERSION file if present, otherwise use commit date
+                if [ -f "VERSION" ]; then
+                  PKG_VERSION=$(cat VERSION | tr -d '[:space:]')
+                  echo "Using upstream VERSION file: $PKG_VERSION"
+                else
+                  PKG_VERSION="${COMMIT_DATE}"
                 fi
-                
-                # Also check what we've already built in this run
-                CHECK_OUTPUT_DIR="repo/v${CHECK_VERSION}/community/${CHECK_ARCH}"
-                if [ -d "$CHECK_OUTPUT_DIR" ]; then
-                  EXISTING_IN_RUN=$(ls -1 "$CHECK_OUTPUT_DIR/${PACKAGE}-${PKG_VERSION}-r"*.apk 2>/dev/null | sort -V || true)
-                  
-                  if [ -n "$EXISTING_IN_RUN" ]; then
-                    for PKG_FILE in $EXISTING_IN_RUN; do
-                      RELEASE_NUM=$(echo "$PKG_FILE" | sed -n "s/.*-r\([0-9]*\)\.apk/\1/p")
-                      if [ -n "$RELEASE_NUM" ] && [ "$RELEASE_NUM" -ge "$PKG_RELEASE" ]; then
-                        PKG_RELEASE=$RELEASE_NUM
-                      fi
-                    done
-                  fi
-                fi
-              done
-            done
-            
-            # Increment the release number for this new build
-            PKG_RELEASE=$((PKG_RELEASE + 1))
-            
-            echo "Package version: ${PKG_VERSION}-r${PKG_RELEASE}"
-            echo "Git commit: ${GIT_COMMIT}"
-            
-            # Copy and update APKBUILD
-            cp "$PACKAGE_DIR/APKBUILD" "$TEMP_DIR/"
-            sed -i "s/^pkgver=.*/pkgver=${PKG_VERSION}/" "$TEMP_DIR/APKBUILD"
-            sed -i "s/^pkgrel=.*/pkgrel=${PKG_RELEASE}/" "$TEMP_DIR/APKBUILD"
-            sed -i "s/^_gitcommit=.*/_gitcommit=\"${GIT_COMMIT}\"/" "$TEMP_DIR/APKBUILD"
-            
-            # Copy ALL supporting files
-            for file in "$PACKAGE_DIR"/*.initd "$PACKAGE_DIR"/*.confd "$PACKAGE_DIR"/*.pre-install "$PACKAGE_DIR"/*.post-install "$PACKAGE_DIR"/*.pre-upgrade "$PACKAGE_DIR"/*.post-upgrade "$PACKAGE_DIR"/*.pre-deinstall "$PACKAGE_DIR"/*.post-deinstall "$PACKAGE_DIR"/*.dat; do
-              if [ -f "$file" ]; then
-                echo "Copying supporting file: $(basename "$file")"
-                cp "$file" "$TEMP_DIR/"
+                cd - > /dev/null
+              else
+                GIT_COMMIT="unknown"
+                PKG_VERSION="$(date +%Y.%m.%d)"
               fi
-            done
             
-            # Also check for any patch files
-            for patch in "$PACKAGE_DIR"/*.patch; do
-              if [ -f "$patch" ]; then
-                echo "Copying patch file: $(basename "$patch")"
-                cp "$patch" "$TEMP_DIR/"
-              fi
-            done
+              # Determine release number by checking ALL architectures and Alpine versions
+              PKG_RELEASE="0"
             
-            # Setup keys
-            echo "$APK_PRIVATE_KEY" > "$TEMP_DIR/hamradio.rsa"
-            cp keys/hamradio.rsa.pub "$TEMP_DIR/"
-            
-            # Build in Docker with proper handling of noarch packages
-            docker run --rm \
-              --platform "$PLATFORM" \
-              -v "$TEMP_DIR:/build:ro" \
-              -v "$(pwd)/$OUTPUT_DIR:/output" \
-              -v "$(pwd)/$NOARCH_DIR:/output-noarch" \
-              -e BUILD_NOARCH="$BUILD_NOARCH" \
-              "alpine:${ALPINE_VERSION}" \
-              sh -c '
-                set -e
-                # Add RasPINE repo first so its packages (e.g. wiringpi 3.x) take priority over Alpine community
-                if [ "'${ARCH}'" != "x86_64" ]; then
-                  wget -q -O /etc/apk/keys/raspine.rsa.pub https://raspine.pistar.uk/raspine.rsa.pub
-                  echo "https://raspine.pistar.uk/v'${ALPINE_VERSION}'/community" >> /etc/apk/repositories
-                fi
-                echo "https://dl-cdn.alpinelinux.org/alpine/v'${ALPINE_VERSION}'/community" >> /etc/apk/repositories
-                apk update
-                apk add --no-cache alpine-sdk sudo git file
-                adduser -D builder
-                addgroup builder abuild
-                echo "builder ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers
+              # Check existing packages in gh-pages across ALL architectures (including noarch)
+              for CHECK_VERSION in 3.23 3.22; do
+                for CHECK_ARCH in x86_64 armhf aarch64 noarch; do
+                  GH_PAGES_DIR="gh-pages-check/v${CHECK_VERSION}/community/${CHECK_ARCH}"
                 
-                # Copy all files from build directory to builder home
-                cp -r /build/* /home/builder/
-                chown -R builder:builder /home/builder/
-                
-                echo "Files in builder directory:"
-                ls -la /home/builder/
-                
-                # Setup abuild keys properly
-                mkdir -p /home/builder/.abuild
-                cp /home/builder/hamradio.rsa /home/builder/.abuild/
-                cp /home/builder/hamradio.rsa.pub /home/builder/.abuild/
-                echo "PACKAGER_PRIVKEY=\"/home/builder/.abuild/hamradio.rsa\"" > /home/builder/.abuild/abuild.conf
-                
-                # Install public key for verification
-                cp /home/builder/hamradio.rsa.pub /etc/apk/keys/
-                
-                cd /home/builder
-                
-                # If not x86_64, remove noarch subpackages from APKBUILD
-                if [ "$BUILD_NOARCH" = "no" ]; then
-                  echo "Skipping noarch subpackages for non-x86_64 build"
-                  sed -i "/^subpackages=/s/\$pkgname-openrc//g" APKBUILD
-                  sed -i "/^subpackages=/s/\$pkgname-doc//g" APKBUILD
-                  sed -i "s/subpackages=\"\s*\"/subpackages=\"\"/g" APKBUILD
-                fi
-                
-                # Run abuild
-                if ! su builder -c "abuild -r"; then
-                  echo "::error::abuild failed for package '${PACKAGE}'"
-                  if [ -d /home/builder/src ]; then
-                    find /home/builder/src -name "*.log" -type f -exec tail -50 {} \; 2>/dev/null || true
-                  fi
-                  exit 1
-                fi
-                
-                # Now intelligently copy packages to the right output directory
-                echo "Processing built packages..."
-                find /home/builder/packages -name "*.apk" -type f | while read pkg; do
-                  PKG_NAME=$(basename "$pkg")
-                  echo "Processing: $PKG_NAME"
+                  if [ -d "$GH_PAGES_DIR" ]; then
+                    EXISTING_PACKAGES=$(ls -1 "$GH_PAGES_DIR/${PACKAGE}-${PKG_VERSION}-r"*.apk 2>/dev/null | sort -V || true)
                   
-                  # Extract package info to determine architecture
-                  PKG_INFO=$(tar -xzOf "$pkg" .PKGINFO 2>/dev/null || true)
-                  PKG_ARCH=$(echo "$PKG_INFO" | grep "^arch = " | cut -d" " -f3)
-                  
-                  if [ "$PKG_ARCH" = "noarch" ]; then
-                    if [ "$BUILD_NOARCH" = "yes" ]; then
-                      echo "  -> Copying to noarch: $PKG_NAME"
-                      cp "$pkg" /output-noarch/
-                    else
-                      echo "  -> Skipping noarch package (only built on x86_64)"
+                    if [ -n "$EXISTING_PACKAGES" ]; then
+                      for PKG_FILE in $EXISTING_PACKAGES; do
+                        RELEASE_NUM=$(echo "$PKG_FILE" | sed -n "s/.*-r\([0-9]*\)\.apk/\1/p")
+                        if [ -n "$RELEASE_NUM" ] && [ "$RELEASE_NUM" -ge "$PKG_RELEASE" ]; then
+                          PKG_RELEASE=$RELEASE_NUM
+                        fi
+                      done
                     fi
-                  else
-                    echo "  -> Copying to '${ARCH}': $PKG_NAME"
-                    cp "$pkg" /output/
+                  fi
+                
+                  # Also check what we've already built in this run
+                  CHECK_OUTPUT_DIR="repo/v${CHECK_VERSION}/community/${CHECK_ARCH}"
+                  if [ -d "$CHECK_OUTPUT_DIR" ]; then
+                    EXISTING_IN_RUN=$(ls -1 "$CHECK_OUTPUT_DIR/${PACKAGE}-${PKG_VERSION}-r"*.apk 2>/dev/null | sort -V || true)
+                  
+                    if [ -n "$EXISTING_IN_RUN" ]; then
+                      for PKG_FILE in $EXISTING_IN_RUN; do
+                        RELEASE_NUM=$(echo "$PKG_FILE" | sed -n "s/.*-r\([0-9]*\)\.apk/\1/p")
+                        if [ -n "$RELEASE_NUM" ] && [ "$RELEASE_NUM" -ge "$PKG_RELEASE" ]; then
+                          PKG_RELEASE=$RELEASE_NUM
+                        fi
+                      done
+                    fi
                   fi
                 done
+              done
+            
+              # Increment the release number for this new build
+              PKG_RELEASE=$((PKG_RELEASE + 1))
+            
+              echo "Package version: ${PKG_VERSION}-r${PKG_RELEASE}"
+              echo "Git commit: ${GIT_COMMIT}"
+            
+              # Copy and update APKBUILD
+              cp "$PACKAGE_DIR/APKBUILD" "$TEMP_DIR/"
+              sed -i "s/^pkgver=.*/pkgver=${PKG_VERSION}/" "$TEMP_DIR/APKBUILD"
+              sed -i "s/^pkgrel=.*/pkgrel=${PKG_RELEASE}/" "$TEMP_DIR/APKBUILD"
+              sed -i "s/^_gitcommit=.*/_gitcommit=\"${GIT_COMMIT}\"/" "$TEMP_DIR/APKBUILD"
+            
+              # Copy ALL supporting files
+              for file in "$PACKAGE_DIR"/*.initd "$PACKAGE_DIR"/*.confd "$PACKAGE_DIR"/*.pre-install "$PACKAGE_DIR"/*.post-install "$PACKAGE_DIR"/*.pre-upgrade "$PACKAGE_DIR"/*.post-upgrade "$PACKAGE_DIR"/*.pre-deinstall "$PACKAGE_DIR"/*.post-deinstall "$PACKAGE_DIR"/*.dat; do
+                if [ -f "$file" ]; then
+                  echo "Copying supporting file: $(basename "$file")"
+                  cp "$file" "$TEMP_DIR/"
+                fi
+              done
+            
+              # Also check for any patch files
+              for patch in "$PACKAGE_DIR"/*.patch; do
+                if [ -f "$patch" ]; then
+                  echo "Copying patch file: $(basename "$patch")"
+                  cp "$patch" "$TEMP_DIR/"
+                fi
+              done
+            
+              # Setup keys
+              echo "$APK_PRIVATE_KEY" > "$TEMP_DIR/hamradio.rsa"
+              cp keys/hamradio.rsa.pub "$TEMP_DIR/"
+            
+              # Build in Docker with proper handling of noarch packages
+              docker run --rm \
+                --platform "$PLATFORM" \
+                -v "$TEMP_DIR:/build:ro" \
+                -v "$(pwd)/$OUTPUT_DIR:/output" \
+                -v "$(pwd)/$NOARCH_DIR:/output-noarch" \
+                -e BUILD_NOARCH="$BUILD_NOARCH" \
+                "alpine:${ALPINE_VERSION}" \
+                sh -c '
+                  set -e
+                  # Add RasPINE repo first so its packages (e.g. wiringpi 3.x) take priority over Alpine community
+                  if [ "'${ARCH}'" != "x86_64" ]; then
+                    wget -q -O /etc/apk/keys/raspine.rsa.pub https://raspine.pistar.uk/raspine.rsa.pub
+                    echo "https://raspine.pistar.uk/v'${ALPINE_VERSION}'/community" >> /etc/apk/repositories
+                  fi
+                  echo "https://dl-cdn.alpinelinux.org/alpine/v'${ALPINE_VERSION}'/community" >> /etc/apk/repositories
+                  apk update
+                  apk add --no-cache alpine-sdk sudo git file
+                  adduser -D builder
+                  addgroup builder abuild
+                  echo "builder ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers
                 
-                echo "Packages in arch-specific output:"
-                ls -la /output/*.apk 2>/dev/null || echo "  No arch-specific packages"
-                echo "Packages in noarch output:"
-                ls -la /output-noarch/*.apk 2>/dev/null || echo "  No noarch packages"
-              '
+                  # Copy all files from build directory to builder home
+                  cp -r /build/* /home/builder/
+                  chown -R builder:builder /home/builder/
+                
+                  echo "Files in builder directory:"
+                  ls -la /home/builder/
+                
+                  # Setup abuild keys properly
+                  mkdir -p /home/builder/.abuild
+                  cp /home/builder/hamradio.rsa /home/builder/.abuild/
+                  cp /home/builder/hamradio.rsa.pub /home/builder/.abuild/
+                  echo "PACKAGER_PRIVKEY=\"/home/builder/.abuild/hamradio.rsa\"" > /home/builder/.abuild/abuild.conf
+                
+                  # Install public key for verification
+                  cp /home/builder/hamradio.rsa.pub /etc/apk/keys/
+                
+                  cd /home/builder
+                
+                  # If not x86_64, remove noarch subpackages from APKBUILD
+                  if [ "$BUILD_NOARCH" = "no" ]; then
+                    echo "Skipping noarch subpackages for non-x86_64 build"
+                    sed -i "/^subpackages=/s/\$pkgname-openrc//g" APKBUILD
+                    sed -i "/^subpackages=/s/\$pkgname-doc//g" APKBUILD
+                    sed -i "s/subpackages=\"\s*\"/subpackages=\"\"/g" APKBUILD
+                  fi
+                
+                  # Run abuild
+                  if ! su builder -c "abuild -r"; then
+                    echo "::error::abuild failed for package '${PACKAGE}'"
+                    if [ -d /home/builder/src ]; then
+                      find /home/builder/src -name "*.log" -type f -exec tail -50 {} \; 2>/dev/null || true
+                    fi
+                    exit 1
+                  fi
+                
+                  # Now intelligently copy packages to the right output directory
+                  echo "Processing built packages..."
+                  find /home/builder/packages -name "*.apk" -type f | while read pkg; do
+                    PKG_NAME=$(basename "$pkg")
+                    echo "Processing: $PKG_NAME"
+                  
+                    # Extract package info to determine architecture
+                    PKG_INFO=$(tar -xzOf "$pkg" .PKGINFO 2>/dev/null || true)
+                    PKG_ARCH=$(echo "$PKG_INFO" | grep "^arch = " | cut -d" " -f3)
+                  
+                    if [ "$PKG_ARCH" = "noarch" ]; then
+                      if [ "$BUILD_NOARCH" = "yes" ]; then
+                        echo "  -> Copying to noarch: $PKG_NAME"
+                        cp "$pkg" /output-noarch/
+                      else
+                        echo "  -> Skipping noarch package (only built on x86_64)"
+                      fi
+                    else
+                      echo "  -> Copying to '${ARCH}': $PKG_NAME"
+                      cp "$pkg" /output/
+                    fi
+                  done
+                
+                  echo "Packages in arch-specific output:"
+                  ls -la /output/*.apk 2>/dev/null || echo "  No arch-specific packages"
+                  echo "Packages in noarch output:"
+                  ls -la /output-noarch/*.apk 2>/dev/null || echo "  No noarch packages"
+                '
             
-            rm -f "$TEMP_DIR/hamradio.rsa"
+              rm -f "$TEMP_DIR/hamradio.rsa"
             
+          }
+
+          for PACKAGE in ${{ steps.packages.outputs.packages }}; do
+            echo "::group::Building $PACKAGE for $ARCH"
+            PINS=$(scripts/build-state.sh pinset "packages/community/$PACKAGE/APKBUILD" 2>/dev/null || echo -)
+            set +e
+            ( set -e; build_one "$PACKAGE" )
+            rc=$?
+            set -e
             echo "::endgroup::"
+            if [ "$rc" -eq 0 ]; then
+              echo "$PACKAGE ok $PINS" >> "$RESULTS"
+            else
+              echo "::error::$PACKAGE failed to build for $ARCH on Alpine $ALPINE_VERSION"
+              echo "$PACKAGE fail $PINS" >> "$RESULTS"
+            fi
           done
           
           echo "Built packages in $OUTPUT_DIR:"
@@ -541,18 +559,38 @@ jobs:
       # not as it was checked out, tidies the whole repository (prune,
       # indexes, site files) and never force-pushes: a Pi-Star release
       # published while this run was busy stays published.
+      # A package is published only when every job built it; one that
+      # failed anywhere is left out, and the update check builds it again
+      # (see build-state.sh).
+      - name: Sort built from failed packages
+        id: results
+        run: |
+          scripts/build-results.sh results artifacts/packages-*/
+          echo "Built: $(cut -d' ' -f1 results/good | xargs)"
+          echo "Failed: $(xargs < results/bad)"
+          if [ -s results/good ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+          if [ -s results/bad ]; then
+            echo "failed=$(xargs < results/bad)" >> "$GITHUB_OUTPUT"
+          fi
+
+      # build-state.txt records what was published, for the update check;
+      # only a build for every Alpine version counts.
       - name: Publish to gh-pages
+        if: steps.results.outputs.publish == 'true'
         env:
           APK_PRIVATE_KEY: ${{ secrets.APK_PRIVATE_KEY }}
           VERSIONS_TO_KEEP: ${{ github.event.inputs.versions_to_keep || '5' }}
           SKIP_CLEANUP: ${{ github.event.inputs.skip_cleanup }}
+          RECORD_BUILT: ${{ (github.event.inputs.alpine_version || 'all') == 'all' }}
         run: |
           scripts/publish-repo.sh gh-pages \
             "Deploy APK repository - build #${{ github.run_number }}" \
-            scripts/merge-artifacts.sh artifacts/packages-*/
+            scripts/merge-build.sh results artifacts/packages-*/
 
       - name: Wait for the live repository, then purge Cloudflare
-        if: success()
+        if: success() && steps.results.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           CLOUDFLARE_ZONE: ${{ secrets.CLOUDFLARE_ZONE }}
@@ -565,6 +603,14 @@ jobs:
           # previous release.
           scripts/wait-for-pages.sh || \
             echo "::warning::https://apk.pistar.uk is not yet serving the deployed index"
+
+      - name: Fail the run if any package failed
+        if: steps.results.outputs.failed != ''
+        env:
+          FAILED: ${{ steps.results.outputs.failed }}
+        run: |
+          echo "::error::Not published, failed to build: $FAILED"
+          exit 1
 
   # Keep the Actions history short (see cleanup-runs.yml)
   cleanup-runs:

@@ -139,6 +139,10 @@ Every workflow ends by deleting old workflow runs (`cleanup-runs.yml`, also week
 
 The repository monitors upstream repositories for changes and automatically rebuilds packages when updates are detected.
 
+Each package builds on its own: one that fails to build on any architecture or Alpine version is left out of the publish, the others are still published, and the run is marked failed.
+
+`build-state.txt` on gh-pages records, for every package, the upstream commits it was last published from, and how many automatic builds the update check has started for its current commits. A package whose current commits were never published (its build failed or was cancelled) is built again by the next update check, while no build is queued or running. Each set of commits gets at most 2 automatic builds, so a package that keeps failing stops being retried: it builds again when upstream moves on, or when built by hand. A manual build that publishes it clears the count.
+
 ## 📝 Package Versioning
 
 Packages use date-based versioning with git commit tracking:

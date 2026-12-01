@@ -147,18 +147,31 @@ jobs:
 
   update-apkbuilds:
     needs: check-updates
-    if: needs.check-updates.outputs.has_updates == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
+    outputs:
+      packages_to_build: ${{ steps.plan.outputs.packages }}
     
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Checkout gh-pages for the build state
+        uses: actions/checkout@v6
+        with:
+          ref: gh-pages
+          path: gh-pages
+          fetch-depth: 1
+          sparse-checkout: build-state.txt
+          sparse-checkout-cone-mode: false
       
       - name: Update APKBUILD files with latest commits
+        id: update
+        if: needs.check-updates.outputs.has_updates == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PACKAGES: ${{ needs.check-updates.outputs.packages_to_build }}
@@ -204,6 +217,7 @@ jobs:
 
           # Trim whitespace
           UPDATED_PACKAGES=$(echo "$UPDATED_PACKAGES" | xargs)
+          echo "packages=$UPDATED_PACKAGES" >> "$GITHUB_OUTPUT"
           
           # Commit changes if any
           if [ -n "$UPDATED_PACKAGES" ]; then
@@ -241,9 +255,88 @@ jobs:
             echo "No packages were updated"
           fi
 
+      # A package whose recorded commits were never published (its build
+      # failed, or was cancelled) is built again, but each set of commits
+      # gets at most MAX_TRIES automatic builds, counted when the build is
+      # started: a package that keeps failing waits for a new upstream
+      # commit or a manual build, never loops. Retries wait while a build
+      # is queued or running, as it may be the one publishing them.
+      - name: Choose packages to build
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPDATED: ${{ steps.update.outputs.packages }}
+          SPECIFIC_PACKAGES: ${{ github.event.inputs.packages }}
+          MAX_TRIES: 2
+        run: |
+          set -e
+          STATE=gh-pages/build-state.txt
+          if [ -n "$SPECIFIC_PACKAGES" ]; then
+            PACKAGES="$SPECIFIC_PACKAGES"
+          else
+            PACKAGES=$(find packages/community -name APKBUILD -type f | cut -d'/' -f3 | sort -u)
+          fi
+
+          BUSY=$(gh run list -R "$GITHUB_REPOSITORY" -w build-packages.yml -L 20 \
+            --json status --jq '[.[] | select(.status != "completed")] | length')
+
+          BUILD="" RETRY="" GAVE_UP=""
+          : > tries.txt
+          for package in $PACKAGES; do
+            apkbuild="packages/community/${package}/APKBUILD"
+            [ -f "$apkbuild" ] || continue
+            pins=$(scripts/build-state.sh pinset "$apkbuild")
+            case " $UPDATED " in
+            *" $package "*)
+              BUILD="$BUILD $package"
+              echo "$package $pins" >> tries.txt
+              continue
+              ;;
+            esac
+            [ "$(scripts/build-state.sh built "$STATE" "$package")" = "$pins" ] && continue
+            tries=$(scripts/build-state.sh tries "$STATE" "$package" "$pins")
+            if [ "$tries" -ge "$MAX_TRIES" ]; then
+              GAVE_UP="$GAVE_UP $package"
+            elif [ "$BUSY" -gt 0 ]; then
+              echo "$package: not published yet, waiting for the build in progress"
+            else
+              echo "$package: not published after $tries automatic builds, building again"
+              BUILD="$BUILD $package"
+              RETRY="$RETRY $package"
+              echo "$package $pins" >> tries.txt
+            fi
+          done
+          BUILD=$(echo $BUILD | xargs)
+          RETRY=$(echo $RETRY | xargs)
+          GAVE_UP=$(echo $GAVE_UP | xargs)
+
+          for package in $GAVE_UP; do
+            echo "::warning::$package failed $MAX_TRIES automatic builds of its recorded commits; it builds again on the next upstream commit, or by hand"
+          done
+
+          if [ -n "$BUILD" ]; then
+            scripts/update-state.sh gh-pages "Build state: start $BUILD" \
+              scripts/build-state.sh try-list "$PWD/tries.txt"
+          fi
+          echo "packages=$BUILD" >> "$GITHUB_OUTPUT"
+
+          {
+            if [ -n "$RETRY" ]; then
+              echo "## 🔁 Building again"
+              echo ""
+              for p in $RETRY; do echo "- \`$p\`: its last build was not published"; done
+              echo ""
+            fi
+            if [ -n "$GAVE_UP" ]; then
+              echo "## ⛔ Not retried"
+              echo ""
+              for p in $GAVE_UP; do echo "- \`$p\`: failed $MAX_TRIES automatic builds; waits for a new upstream commit or a manual build"; done
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
   trigger-build:
     needs: [check-updates, update-apkbuilds]
-    if: needs.check-updates.outputs.has_updates == 'true'
+    if: needs.update-apkbuilds.outputs.packages_to_build != ''
     runs-on: ubuntu-latest
     
     steps:
@@ -253,7 +346,7 @@ jobs:
       - name: Trigger package build workflow
         uses: actions/github-script@v8
         env:
-          PACKAGES: ${{ needs.check-updates.outputs.packages_to_build }}
+          PACKAGES: ${{ needs.update-apkbuilds.outputs.packages_to_build }}
           ALPINE_VERSION: ${{ github.event.inputs.alpine_version || 'all' }}
         with:
           script: |
