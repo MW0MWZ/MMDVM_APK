@@ -3,8 +3,7 @@ built dmrclients _dmrgateway_gitcommit=d75d466,_gitcommit=1dd5383,_mmdvm_cm_gitc
 built dstarclients _gitcommit=ddd6661
 built dstarrepeater _gitcommit=6f2550b
 built fmclients _gitcommit=38c27d3
-built mmdvmhost _cal_gitcommit=888aa8e,_display_gitcommit=4964375,_gitcommit=348d65a,_info_gitcommit=69d6c09,_oled_gitcommit=1163985
-tried mmdvmhost _cal_gitcommit=888aa8e,_display_gitcommit=4964375,_gitcommit=456ecdf,_info_gitcommit=69d6c09,_oled_gitcommit=1163985 1
+built mmdvmhost _cal_gitcommit=888aa8e,_display_gitcommit=4964375,_gitcommit=456ecdf,_info_gitcommit=69d6c09,_oled_gitcommit=1163985
 built nxdnclients _gitcommit=1dd5383,_mmdvm_cm_gitcommit=1dd5383,_nxdnclients_gitcommit=4286c0a
 built p25clients _gitcommit=9893f49
 built pocsagclients _gitcommit=29c9600
