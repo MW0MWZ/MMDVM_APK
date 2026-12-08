@@ -1,10 +1,10 @@
 # Repository Statistics
-Generated: 2026-12-08 16:33:46 UTC
+Generated: 2026-12-08 16:46:03 UTC
 
 ## Alpine 3.23
 - **x86_64**: 55 packages (82M)
 - **armhf**: 65 packages (81M)
-- **aarch64**: 65 packages (79M)
+- **aarch64**: 65 packages (80M)
 - **noarch**: 105 packages (800K)
 
 ## Alpine 3.22
