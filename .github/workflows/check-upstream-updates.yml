@@ -2,8 +2,9 @@ name: Check Upstream Updates
 
 on:
   schedule:
-    # Run twice daily at 2 AM and 2 PM UTC (reduced from every 6 hours)
-    - cron: '0 2,14 * * *'
+    # Twice daily, 02:17 and 14:17 UTC: off the hour, as GitHub delays or
+    # drops scheduled runs set on the hour
+    - cron: '17 2,14 * * *'
   workflow_dispatch:
     inputs:
       packages:
