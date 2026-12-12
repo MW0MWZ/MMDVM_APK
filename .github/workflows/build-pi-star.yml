@@ -340,7 +340,7 @@ jobs:
         with:
           name: pi-star-alpine${{ matrix.alpine_version }}-${{ matrix.arch }}
           path: repo/
-          retention-days: 7
+          retention-days: 1
 
   deploy:
     name: Deploy to GitHub Pages
