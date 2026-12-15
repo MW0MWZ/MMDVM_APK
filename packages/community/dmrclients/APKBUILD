@@ -26,7 +26,7 @@ subpackages="$pkgname-doc $pkgname-openrc"
 source=""
 options="!check"  # No test suite
 dmrgateway_giturl="https://github.com/g4klx/DMRGateway.git"
-_dmrgateway_gitcommit="6cc2bf8"
+_dmrgateway_gitcommit="4513514"
 mmdvm_cm_giturl="https://github.com/nostar/MMDVM_CM.git"
 _mmdvm_cm_gitcommit="1dd5383"
 
