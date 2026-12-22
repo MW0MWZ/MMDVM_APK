@@ -86,8 +86,8 @@ Builds run for three architectures:
 ### 5. Build Environment
 
 Each build runs in an Alpine Linux container matching the target version:
-- Alpine 3.22
-- Alpine 3.21
+- Alpine 3.24
+- Alpine 3.23
 
 ## Automatic Build Triggers
 
@@ -125,7 +125,7 @@ Monitored repositories:
 ### Build Matrix
 
 With "all" options selected, the build matrix includes:
-- 2 Alpine versions (3.22, 3.21)
+- 2 Alpine versions (3.24, 3.23)
 - 3 architectures (x86_64, armhf, aarch64)
 - 11 packages
 = **66 total build jobs**
@@ -144,16 +144,16 @@ With "all" options selected, the build matrix includes:
 ./scripts/build-package.sh <package> <arch> <alpine_version>
 
 # Examples
-./scripts/build-package.sh mmdvmhost x86_64 3.22
-./scripts/build-package.sh dstarrepeater x86_64 3.22
-./scripts/build-package.sh dmrclients aarch64 3.22
-./scripts/build-package.sh dstarclients x86_64 3.22
+./scripts/build-package.sh mmdvmhost x86_64 3.24
+./scripts/build-package.sh dstarrepeater x86_64 3.24
+./scripts/build-package.sh dmrclients aarch64 3.24
+./scripts/build-package.sh dstarclients x86_64 3.24
 ./scripts/build-package.sh ysfclients armhf 3.21
-./scripts/build-package.sh nxdnclients x86_64 3.22
-./scripts/build-package.sh p25clients aarch64 3.22
-./scripts/build-package.sh aprsclients x86_64 3.22
-./scripts/build-package.sh pocsagclients armhf 3.22
-./scripts/build-package.sh fmclients x86_64 3.22
+./scripts/build-package.sh nxdnclients x86_64 3.24
+./scripts/build-package.sh p25clients aarch64 3.24
+./scripts/build-package.sh aprsclients x86_64 3.24
+./scripts/build-package.sh pocsagclients armhf 3.24
+./scripts/build-package.sh fmclients x86_64 3.24
 ```
 
 ### Docker Build Process
@@ -497,14 +497,14 @@ To add support for a new Alpine version:
 ```yaml
 options:
   - all
-  - '3.22'
-  - '3.21'
-  - '3.20'  # Add new version
+  - '3.25'  # Add new version
+  - '3.24'
+  - '3.23'
 ```
 
 2. Update prepare job:
 ```yaml
-echo 'versions=["3.22","3.21","3.20"]' >> $GITHUB_OUTPUT
+echo 'versions=["3.25","3.24","3.23"]' >> $GITHUB_OUTPUT
 ```
 
 3. Test build with new version

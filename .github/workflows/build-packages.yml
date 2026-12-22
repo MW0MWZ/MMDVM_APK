@@ -33,8 +33,8 @@ on:
         type: choice
         options:
           - all
+          - '3.24'
           - '3.23'
-          - '3.22'
       versions_to_keep:
         description: 'Number of versions to keep per package during cleanup'
         required: false
@@ -63,7 +63,7 @@ jobs:
         run: |
           if [ "${{ github.event.inputs.alpine_version }}" = "all" ] || [ -z "${{ github.event.inputs.alpine_version }}" ]; then
             # Build for all supported versions
-            echo 'versions=["3.23","3.22"]' >> $GITHUB_OUTPUT
+            echo 'versions=["3.24","3.23"]' >> $GITHUB_OUTPUT
           else
             # Build for specific version
             echo 'versions=["${{ github.event.inputs.alpine_version }}"]' >> $GITHUB_OUTPUT
@@ -219,7 +219,7 @@ jobs:
               PKG_RELEASE="0"
             
               # Check existing packages in gh-pages across ALL architectures (including noarch)
-              for CHECK_VERSION in 3.23 3.22; do
+              for CHECK_VERSION in 3.24 3.23; do
                 for CHECK_ARCH in x86_64 armhf aarch64 noarch; do
                   GH_PAGES_DIR="gh-pages-check/v${CHECK_VERSION}/community/${CHECK_ARCH}"
                 
@@ -596,7 +596,7 @@ jobs:
           CLOUDFLARE_ZONE: ${{ secrets.CLOUDFLARE_ZONE }}
           CLOUDFLARE_TOKEN: ${{ secrets.CLOUDFLARE_TOKEN }}
           SITE: https://apk.pistar.uk
-          INDEX_PATHS: v3.23/community/x86_64/APKINDEX.tar.gz v3.23/community/armhf/APKINDEX.tar.gz v3.23/community/aarch64/APKINDEX.tar.gz v3.23/community/noarch/APKINDEX.tar.gz v3.22/community/x86_64/APKINDEX.tar.gz v3.22/community/armhf/APKINDEX.tar.gz v3.22/community/aarch64/APKINDEX.tar.gz v3.22/community/noarch/APKINDEX.tar.gz hamradio.rsa.pub
+          INDEX_PATHS: v3.24/community/x86_64/APKINDEX.tar.gz v3.24/community/armhf/APKINDEX.tar.gz v3.24/community/aarch64/APKINDEX.tar.gz v3.24/community/noarch/APKINDEX.tar.gz v3.23/community/x86_64/APKINDEX.tar.gz v3.23/community/armhf/APKINDEX.tar.gz v3.23/community/aarch64/APKINDEX.tar.gz v3.23/community/noarch/APKINDEX.tar.gz hamradio.rsa.pub
         run: |
           # Purging before the GitHub Pages build finishes lets Cloudflare
           # re-cache the old index for hours, so image builds install the

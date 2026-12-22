@@ -393,7 +393,7 @@ jobs:
           CLOUDFLARE_ZONE: ${{ secrets.CLOUDFLARE_ZONE }}
           CLOUDFLARE_TOKEN: ${{ secrets.CLOUDFLARE_TOKEN }}
           SITE: https://apk.pistar.uk
-          INDEX_PATHS: v3.23/community/x86_64/APKINDEX.tar.gz v3.23/community/armhf/APKINDEX.tar.gz v3.23/community/aarch64/APKINDEX.tar.gz v3.23/community/noarch/APKINDEX.tar.gz v3.22/community/x86_64/APKINDEX.tar.gz v3.22/community/armhf/APKINDEX.tar.gz v3.22/community/aarch64/APKINDEX.tar.gz v3.22/community/noarch/APKINDEX.tar.gz hamradio.rsa.pub
+          INDEX_PATHS: v3.24/community/x86_64/APKINDEX.tar.gz v3.24/community/armhf/APKINDEX.tar.gz v3.24/community/aarch64/APKINDEX.tar.gz v3.24/community/noarch/APKINDEX.tar.gz v3.23/community/x86_64/APKINDEX.tar.gz v3.23/community/armhf/APKINDEX.tar.gz v3.23/community/aarch64/APKINDEX.tar.gz v3.23/community/noarch/APKINDEX.tar.gz hamradio.rsa.pub
         run: |
           # Purging before the GitHub Pages build finishes lets Cloudflare
           # re-cache the old index for hours, so image builds install the

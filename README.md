@@ -38,8 +38,8 @@ Alpine Linux package repository for Ham Radio software, hosted on GitHub Pages.
 
 ## 🏔️ Supported Alpine Linux Versions
 
-- Alpine 3.23 (latest)
-- Alpine 3.22
+- Alpine 3.24 (latest)
+- Alpine 3.23 (also the pi-star package)
 
 ## 🖥️ Supported Architectures
 

@@ -142,7 +142,7 @@ openssl rsa -in test.rsa -pubout -out test.rsa.pub
 
 # Use test key for build
 export APK_PRIVATE_KEY=$(cat test.rsa)
-./scripts/build-package.sh mmdvmhost x86_64 3.22
+./scripts/build-package.sh mmdvmhost x86_64 3.24
 
 # Clean up test keys
 shred -u test.rsa  # Linux

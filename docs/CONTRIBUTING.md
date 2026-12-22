@@ -375,10 +375,10 @@ reload() {
 
 ```bash
 # From repository root
-./scripts/build-package.sh PACKAGENAME x86_64 3.22
+./scripts/build-package.sh PACKAGENAME x86_64 3.24
 
 # Check output
-ls -la repo/v3.22/community/x86_64/
+ls -la repo/v3.24/community/x86_64/
 ```
 
 ### Step 7: Update Documentation

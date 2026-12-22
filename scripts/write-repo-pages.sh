@@ -17,7 +17,7 @@ FREED=${3:-0MB}
 	echo "Generated: $(date -u +"%Y-%m-%d %H:%M:%S UTC")"
 	echo ""
 	TOTAL_PACKAGES=0
-	for version in 3.23 3.22; do
+	for version in 3.24 3.23; do
 		echo "## Alpine $version"
 		for arch in x86_64 armhf aarch64 noarch; do
 			if [ -d "$DEST/v$version/community/$arch" ]; then
@@ -47,20 +47,20 @@ FREED=${3:-0MB}
 	echo ""
 	echo "To use this repository, add the following to your /etc/apk/repositories:"
 	echo ""
-	echo "### For Alpine 3.23:"
+	echo "### For Alpine 3.24:"
 	echo '```'
-	echo "https://apk.pistar.uk/v3.23/community/x86_64"
-	echo "https://apk.pistar.uk/v3.23/community/noarch"
+	echo "https://apk.pistar.uk/v3.24/community/x86_64"
+	echo "https://apk.pistar.uk/v3.24/community/noarch"
 	echo '```'
 	echo ""
 	echo "For ARM systems, replace x86_64 with:"
 	echo "- armhf for 32-bit ARM (Raspberry Pi Zero/1/2)"
 	echo "- aarch64 for 64-bit ARM (Raspberry Pi 3/4/5)"
 	echo ""
-	echo "### For Alpine 3.22:"
+	echo "### For Alpine 3.23:"
 	echo '```'
-	echo "https://apk.pistar.uk/v3.22/community/x86_64"
-	echo "https://apk.pistar.uk/v3.22/community/noarch"
+	echo "https://apk.pistar.uk/v3.23/community/x86_64"
+	echo "https://apk.pistar.uk/v3.23/community/noarch"
 	echo '```'
 	echo ""
 	echo "## Adding the Repository Key"

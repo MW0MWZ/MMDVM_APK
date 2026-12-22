@@ -19,8 +19,8 @@ on:
         default: 'all'
         options:
           - 'all'
+          - '3.24'
           - '3.23'
-          - '3.22'
 
 # Prevent concurrent update checks
 concurrency:
