@@ -237,7 +237,7 @@ jobs:
               fi
 
               # Run abuild
-              su builder -c "abuild -r"
+              su builder -c "abuild -P /home/builder/packages -r"
 
               # Copy packages to output
               find /home/builder/packages -name "*.apk" -type f | while read pkg; do
