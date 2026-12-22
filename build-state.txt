@@ -1,0 +1,11 @@
+built aprsclients _gitcommit=1421dbe
+built dmrclients _dmrgateway_gitcommit=4513514,_gitcommit=1dd5383,_mmdvm_cm_gitcommit=1dd5383
+built dstarclients _gitcommit=03b16ea
+built dstarrepeater _gitcommit=6f2550b
+built fmclients _gitcommit=38c27d3
+built mmdvmhost _cal_gitcommit=888aa8e,_display_gitcommit=ede9a9b,_gitcommit=25ec34c,_info_gitcommit=69d6c09,_oled_gitcommit=1163985
+built nxdnclients _gitcommit=1dd5383,_mmdvm_cm_gitcommit=1dd5383,_nxdnclients_gitcommit=539c393
+built p25clients _gitcommit=0e549af
+built pocsagclients _gitcommit=d4ecd40
+built wiringpi _gitcommit=31f49ec
+built ysfclients _gitcommit=27c6277,_mmdvm_cm_gitcommit=1dd5383
