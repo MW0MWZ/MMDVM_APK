@@ -1,9 +1,30 @@
 name: Build Pi-Star APK
 
-# Triggered exclusively by Pi-Star_MCP release workflow
+# Triggered by the Pi-Star_MCP release workflow, for every Alpine version
 on:
   repository_dispatch:
     types: [build-pi-star]
+  # By hand: a release built for one Alpine version, e.g. one added after it
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Pi-Star_MCP release tag (yyyy.mm.dd.rr)'
+        required: true
+        type: string
+      alpine_version:
+        description: 'Alpine version to build it for'
+        required: true
+        type: choice
+        options:
+          - '3.24'
+          - '3.23'
+
+# The release: from the dispatch, or (by hand) from the tag
+env:
+  PISTAR_TAG: ${{ github.event.client_payload.tag || inputs.tag }}
+  PISTAR_REPO: ${{ github.event.client_payload.repo || 'MW0MWZ/Pi-Star_MCP' }}
+  PISTAR_VERSION: ${{ github.event.client_payload.version }}
+  PISTAR_RELEASE: ${{ github.event.client_payload.release }}
 
 concurrency:
   group: build-pi-star
@@ -16,7 +37,7 @@ jobs:
     strategy:
       matrix:
         arch: [x86_64, armhf, aarch64]
-        alpine_version: ['3.23']
+        alpine_version: ${{ fromJSON(inputs.alpine_version && format('["{0}"]', inputs.alpine_version) || '["3.24","3.23"]') }}
         include:
           - arch: x86_64
             platform: linux/amd64
@@ -59,9 +80,13 @@ jobs:
           GH_TOKEN: ${{ secrets.PISTAR_MCP_TOKEN }}
         run: |
           set -e
-          VERSION="${{ github.event.client_payload.version }}"
-          REPO="${{ github.event.client_payload.repo }}"
-          TAG="${{ github.event.client_payload.tag }}"
+          TAG="$PISTAR_TAG"
+          REPO="$PISTAR_REPO"
+          case "$TAG" in
+            [0-9][0-9][0-9][0-9].[0-9][0-9].[0-9][0-9].[0-9]*) ;;
+            *) echo "::error::Not a release tag (yyyy.mm.dd.rr): $TAG"; exit 1 ;;
+          esac
+          VERSION="${PISTAR_VERSION:-${TAG%.*}}"
 
           echo "Downloading Pi-Star MCP $VERSION from $REPO"
 
@@ -94,8 +119,8 @@ jobs:
       - name: Determine release number
         id: release
         run: |
-          VERSION="${{ github.event.client_payload.version }}"
-          RELEASE="${{ github.event.client_payload.release }}"
+          VERSION="${PISTAR_VERSION:-${PISTAR_TAG%.*}}"
+          RELEASE="${PISTAR_RELEASE:-${PISTAR_TAG##*.}}"
 
           # Use release number from dispatch payload (from tag YYYY.MM.DD.RR)
           # Fall back to auto-increment if not provided (backwards compatibility)
@@ -125,6 +150,7 @@ jobs:
             PKG_RELEASE=$((PKG_RELEASE + 1))
           fi
 
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "release=${PKG_RELEASE}" >> $GITHUB_OUTPUT
           echo "Package version: ${VERSION}-r${PKG_RELEASE}"
 
@@ -134,7 +160,7 @@ jobs:
           ARCH: ${{ matrix.arch }}
           PLATFORM: ${{ matrix.platform }}
           ALPINE_VERSION: ${{ matrix.alpine_version }}
-          VERSION: ${{ github.event.client_payload.version }}
+          VERSION: ${{ steps.release.outputs.version }}
           PKG_RELEASE: ${{ steps.release.outputs.release }}
         run: |
           set -e
@@ -383,7 +409,7 @@ jobs:
           APK_PRIVATE_KEY: ${{ secrets.APK_PRIVATE_KEY }}
         run: |
           scripts/publish-repo.sh gh-pages \
-            "pi-star ${{ github.event.client_payload.version }}" \
+            "pi-star ${{ env.PISTAR_TAG }}" \
             scripts/merge-artifacts.sh artifacts/pi-star-*/
 
       - name: Wait for the live repository, then purge Cloudflare
