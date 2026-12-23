@@ -1,16 +1,11 @@
 built aprsclients _gitcommit=1421dbe
 built dmrclients _dmrgateway_gitcommit=4513514,_gitcommit=1dd5383,_mmdvm_cm_gitcommit=1dd5383
-built dstarclients _gitcommit=03b16ea
-tried dstarclients _gitcommit=ba7af1c 1
-built dstarrepeater _gitcommit=6f2550b
-tried dstarrepeater _gitcommit=b42c588 1
+built dstarclients _gitcommit=ba7af1c
+built dstarrepeater _gitcommit=b42c588
 built fmclients _gitcommit=38c27d3
-built mmdvmhost _cal_gitcommit=888aa8e,_display_gitcommit=ede9a9b,_gitcommit=25ec34c,_info_gitcommit=69d6c09,_oled_gitcommit=1163985
-tried mmdvmhost _cal_gitcommit=888aa8e,_display_gitcommit=ede9a9b,_gitcommit=c0fde1d,_info_gitcommit=69d6c09,_oled_gitcommit=1163985 1
-built nxdnclients _gitcommit=1dd5383,_mmdvm_cm_gitcommit=1dd5383,_nxdnclients_gitcommit=539c393
-tried nxdnclients _gitcommit=1dd5383,_mmdvm_cm_gitcommit=1dd5383,_nxdnclients_gitcommit=8923086 1
+built mmdvmhost _cal_gitcommit=888aa8e,_display_gitcommit=ede9a9b,_gitcommit=c0fde1d,_info_gitcommit=69d6c09,_oled_gitcommit=1163985
+built nxdnclients _gitcommit=1dd5383,_mmdvm_cm_gitcommit=1dd5383,_nxdnclients_gitcommit=8923086
 built p25clients _gitcommit=0e549af
 built pocsagclients _gitcommit=d4ecd40
 built wiringpi _gitcommit=31f49ec
-built ysfclients _gitcommit=27c6277,_mmdvm_cm_gitcommit=1dd5383
-tried ysfclients _gitcommit=2aaaa24,_mmdvm_cm_gitcommit=1dd5383 1
+built ysfclients _gitcommit=2aaaa24,_mmdvm_cm_gitcommit=1dd5383
