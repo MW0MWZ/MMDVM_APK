@@ -16,6 +16,7 @@ on:
           - dstarrepeater
           - fmclients
           - mmdvmhost
+          - musl-armhf-compat
           - nxdnclients
           - p25clients
           - pocsagclients
