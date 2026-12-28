@@ -8,12 +8,8 @@ url="https://apk.pistar.uk"
 arch="noarch"
 license="MIT"
 depends=""
+provides="so:libc.musl-armhf.so.1=1"
 options="!check !fhs !spdx"
-
-# Note: do NOT add !tracedeps here. tracedeps is the abuild step that writes the
-# depends and provides fields into .PKGINFO, so disabling it drops the explicit
-# provides above as well - the package then builds and publishes cleanly while
-# declaring nothing, which is the one thing it must not do.
 
 # Pi-Star OS on non-Raspberry Pi boards runs Alpine's armv7 kernel, because
 # armv7 is the only arch Alpine builds linux-lts for. The packages in this
