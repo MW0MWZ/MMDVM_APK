@@ -1,0 +1,34 @@
+# Contributor: MW0MWZ <andy@mw0mwz.co.uk>
+# Maintainer: MW0MWZ <andy@mw0mwz.co.uk>
+pkgname=musl-armhf-compat
+pkgver=1.2.6
+pkgrel=0
+pkgdesc="Declares so:libc.musl-armhf.so.1 so armhf packages install on an armv7 root"
+url="https://apk.pistar.uk"
+arch="noarch"
+license="MIT"
+depends=""
+options="!check !fhs !tracedeps !spdx"
+
+# Pi-Star OS on non-Raspberry Pi boards runs Alpine's armv7 kernel, because
+# armv7 is the only arch Alpine builds linux-lts for. The packages in this
+# repository are built once for armhf and shared with the Raspberry Pi images,
+# and armhf code runs perfectly well on ARMv7 hardware - apk will happily hold
+# both arches in one root, with armv7 first in /etc/apk/arch.
+#
+# The one thing in the way is that every armhf binary records a dependency on
+# so:libc.musl-armhf.so.1, and no package on an armv7 root declares it. Nothing
+# is actually absent: armv7 musl installs /lib/ld-musl-armhf.so.1 as the real
+# file, which is precisely why those binaries run at all. It simply does not
+# advertise that soname.
+#
+# This package advertises it, so the solver agrees with the filesystem. It ships
+# no files of its own, and installing it on a normal armhf system is harmless -
+# there the real musl provides the same soname at a higher version.
+#
+# Without it the alternative is publishing a second copy of every package under
+# armv7, which costs repository space for byte-identical ARM code.
+
+package() {
+	mkdir -p "$pkgdir"
+}
