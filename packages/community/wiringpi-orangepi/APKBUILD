@@ -3,7 +3,7 @@
 pkgname=wiringpi-orangepi
 pkgver=2.58
 pkgrel=0
-_gitcommit=""
+_gitcommit="0bb8611"
 pkgdesc="wiringOP GPIO library for the Orange Pi Zero, built with the wiringPi 3.20 soname"
 url="https://github.com/orangepi-xunlong/wiringOP"
 arch="armhf"
@@ -63,6 +63,7 @@ _wiringpi_upstream="https://github.com/WiringPi/WiringPi.git"
 # The version is an ABI label shared with the wiringpi package, not a claim
 # about this fork, so it follows upstream WiringPi. See _wiringpi_upstream.
 _version_giturl="https://github.com/WiringPi/WiringPi.git"
+_version_gitcommit="31f49ec"
 
 prepare() {
 	rm -rf "$srcdir/wiringOP" "$srcdir/wiringpi-upstream"
