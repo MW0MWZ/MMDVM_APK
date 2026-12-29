@@ -152,13 +152,6 @@ jobs:
       matrix:
         arch: ${{ fromJson(needs.prepare.outputs.arches) }}
         alpine_version: ${{ fromJson(needs.prepare.outputs.alpine_versions) }}
-        include:
-          - arch: x86_64
-            platform: linux/amd64
-          - arch: armhf
-            platform: linux/arm/v6
-          - arch: aarch64
-            platform: linux/arm64
       max-parallel: 3
     
     steps:
@@ -212,10 +205,21 @@ jobs:
         env:
           APK_PRIVATE_KEY: ${{ secrets.APK_PRIVATE_KEY }}
           ARCH: ${{ matrix.arch }}
-          PLATFORM: ${{ matrix.platform }}
           ALPINE_VERSION: ${{ matrix.alpine_version }}
         run: |
           set -e
+
+            # Docker platform for this architecture. Resolved here rather than by a
+            # matrix include: the arch list is dynamic now, and an include entry that
+            # matches no existing combination is appended by Actions as a standalone
+            # job - which produced x86_64 and aarch64 jobs with no Alpine version set.
+            case "$ARCH" in
+              x86_64)  PLATFORM=linux/amd64 ;;
+              armhf)   PLATFORM=linux/arm/v6 ;;
+              aarch64) PLATFORM=linux/arm64 ;;
+              *) echo "::error::no Docker platform known for arch $ARCH"; exit 1 ;;
+            esac
+            export PLATFORM
           
           # Create output directories - now including noarch
           OUTPUT_DIR="repo/v${ALPINE_VERSION}/community/${ARCH}"
@@ -495,10 +499,21 @@ jobs:
         env:
           APK_PRIVATE_KEY: ${{ secrets.APK_PRIVATE_KEY }}
           ARCH: ${{ matrix.arch }}
-          PLATFORM: ${{ matrix.platform }}
           ALPINE_VERSION: ${{ matrix.alpine_version }}
         run: |
           set -e
+
+            # Docker platform for this architecture. Resolved here rather than by a
+            # matrix include: the arch list is dynamic now, and an include entry that
+            # matches no existing combination is appended by Actions as a standalone
+            # job - which produced x86_64 and aarch64 jobs with no Alpine version set.
+            case "$ARCH" in
+              x86_64)  PLATFORM=linux/amd64 ;;
+              armhf)   PLATFORM=linux/arm/v6 ;;
+              aarch64) PLATFORM=linux/arm64 ;;
+              *) echo "::error::no Docker platform known for arch $ARCH"; exit 1 ;;
+            esac
+            export PLATFORM
           
           # Generate index for arch-specific packages
           REPO_DIR="repo/v${ALPINE_VERSION}/community/${ARCH}"
