@@ -61,7 +61,11 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       alpine_versions: ${{ steps.versions.outputs.versions }}
+      arches: ${{ steps.arches.outputs.arches }}
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
       - name: Determine Alpine versions to build
         id: versions
         run: |
@@ -72,14 +76,81 @@ jobs:
             # Build for specific version
             echo 'versions=["${{ github.event.inputs.alpine_version }}"]' >> $GITHUB_OUTPUT
           fi
-          
+
+      # Only spin up a runner for an architecture some package can actually be
+      # built for. The matrix used to be a static three-arch cross-product, so an
+      # armhf-only package still started an x86_64 and an aarch64 job, each of
+      # which set up QEMU and Docker, ran abuild, got nothing because abuild
+      # honours arch=, and exited green. With max-parallel 3 those empty jobs also
+      # held concurrency slots, delaying the legs that do produce packages.
+      - name: Determine architectures to build
+        id: arches
+        env:
+          PACKAGES_INPUT: ${{ github.event.inputs.packages }}
+          PACKAGE_INPUT: ${{ github.event.inputs.package }}
+        run: |
+          # Resolve the package set exactly as the build job does.
+          LIST=$(printf '%s' "$PACKAGES_INPUT" | tr -cs 'a-z0-9_-' ' ' | xargs)
+          if [ -n "$LIST" ]; then
+            PACKAGES="$LIST"
+          elif [ "$PACKAGE_INPUT" = "all" ] || [ -z "$PACKAGE_INPUT" ]; then
+            PACKAGES=$(find packages/community -name APKBUILD -type f | cut -d'/' -f3 | sort -u | tr '\n' ' ')
+          else
+            PACKAGES="$PACKAGE_INPUT"
+          fi
+          echo "Packages: $PACKAGES"
+
+          NEED_X86=0
+          NEED_ARMHF=0
+          NEED_AARCH64=0
+          for pkg in $PACKAGES; do
+            APKBUILD="packages/community/$pkg/APKBUILD"
+            if [ ! -f "$APKBUILD" ]; then
+              echo "  $pkg: no APKBUILD - assuming every architecture"
+              NEED_X86=1; NEED_ARMHF=1; NEED_AARCH64=1
+              continue
+            fi
+            PKG_ARCH=$(grep -m1 '^arch=' "$APKBUILD" | cut -d'"' -f2)
+            echo "  $pkg: arch=\"$PKG_ARCH\""
+            case " $PKG_ARCH " in
+              *" all "*)
+                NEED_X86=1; NEED_ARMHF=1; NEED_AARCH64=1
+                continue
+                ;;
+              *" noarch "*)
+                # noarch subpackages are only ever built on the x86_64 leg.
+                NEED_X86=1
+                continue
+                ;;
+            esac
+            case " $PKG_ARCH " in *" x86_64 "*)  NEED_X86=1 ;; esac
+            case " $PKG_ARCH " in *" armhf "*)   NEED_ARMHF=1 ;; esac
+            case " $PKG_ARCH " in *" aarch64 "*) NEED_AARCH64=1 ;; esac
+          done
+
+          ARCHES=""
+          if [ "$NEED_X86" = "1" ]; then ARCHES="$ARCHES\"x86_64\","; fi
+          if [ "$NEED_ARMHF" = "1" ]; then ARCHES="$ARCHES\"armhf\","; fi
+          if [ "$NEED_AARCH64" = "1" ]; then ARCHES="$ARCHES\"aarch64\","; fi
+          ARCHES="[${ARCHES%,}]"
+
+          # Never emit an empty matrix. That would start no jobs, publish nothing
+          # and still report success - a silent no-build is worse than a wasted one.
+          if [ "$ARCHES" = "[]" ]; then
+            echo "WARNING: resolved no architectures; falling back to all three"
+            ARCHES='["x86_64","armhf","aarch64"]'
+          fi
+
+          echo "Architectures: $ARCHES"
+          echo "arches=$ARCHES" >> $GITHUB_OUTPUT
+
   build:
     name: Build ${{ matrix.package }} for ${{ matrix.arch }} on Alpine ${{ matrix.alpine_version }}
     needs: prepare
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        arch: [x86_64, armhf, aarch64]
+        arch: ${{ fromJson(needs.prepare.outputs.arches) }}
         alpine_version: ${{ fromJson(needs.prepare.outputs.alpine_versions) }}
         include:
           - arch: x86_64
