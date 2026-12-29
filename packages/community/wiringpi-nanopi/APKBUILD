@@ -1,0 +1,169 @@
+# Contributor: MW0MWZ <andy@mw0mwz.co.uk>
+# Maintainer: MW0MWZ <andy@mw0mwz.co.uk>
+pkgname=wiringpi-nanopi
+pkgver=2.46
+pkgrel=0
+_gitcommit=""
+pkgdesc="WiringNP GPIO library for the NanoPi Neo, built with the wiringPi 3.20 soname"
+url="https://github.com/friendlyarm/WiringNP"
+arch="armhf"
+license="LGPL-3.0-or-later"
+makedepends="
+	build-base
+	git
+	linux-headers
+	"
+depends=""
+source=""
+# No upstream test suite, but check() below asserts the soname, which is the
+# one thing this package exists to get right - so it must actually run.
+giturl="https://github.com/friendlyarm/WiringNP.git"
+
+# See wiringpi-orangepi for the reasoning behind the forced soname, the absence
+# of a "wiringpi" provides, and why there is no -dev subpackage. The same applies
+# here; only the fork and the board differ.
+#
+# WiringNP is the FriendlyARM fork and carries the NanoPi Neo's own pin map, which
+# is why wiringOP cannot stand in for it: MMDVM-Display drives an HD44780 through
+# pinMode and digitalWrite on wiringPi pin numbers, and the Neo's 24-pin header
+# maps differently from the Orange Pi Zero's 26-pin one.
+#
+# Upstream has been untouched since April 2021 and needs two fixes to build and
+# package correctly on a current toolchain. Both are applied in prepare() rather
+# than carried as patch files, because each is a single line and a patch file
+# would be more fragile against upstream reformatting than a targeted edit.
+_soname=3.20
+
+prepare() {
+	rm -rf "$srcdir/WiringNP"
+
+	msg "Cloning WiringNP from $giturl"
+	git clone "$giturl" "$srcdir/WiringNP"
+	cd "$srcdir/WiringNP"
+	msg "WiringNP git version: $(git describe --tags --always)"
+
+	# waitForInterrupt() is declared int but returns with no value on its
+	# "call wiringPiSetup first" path. GCC 14 made -Wreturn-mismatch an error,
+	# so this no longer compiles; it was always a bug, since callers check the
+	# return and that path yielded whatever was in the return register.
+	# Reported as an error instead, which is what the other forks do.
+	local n
+	n=$(grep -c '^\s*return;' wiringPi/wiringPi.c)
+	msg "WiringNP: $n bare returns present; patching the one in waitForInterrupt"
+	sed -i '/^int waitForInterrupt/,/^}/ s/^\(\s*\)return;/\1return -1;/' \
+		wiringPi/wiringPi.c
+	grep -q 'return -1;' wiringPi/wiringPi.c || {
+		error "the waitForInterrupt patch did not apply"
+		return 1
+	}
+
+	# The soname is hardcoded in the link lines here, unlike wiringOP which
+	# takes WIRINGPI_SONAME_SUFFIX, so it has to be rewritten in the Makefiles.
+	sed -i "s/-Wl,-soname,libwiringPi\.so /-Wl,-soname,libwiringPi.so.$_soname /" \
+		wiringPi/Makefile
+	sed -i "s/-Wl,-soname,libwiringPiDev\.so /-Wl,-soname,libwiringPiDev.so.$_soname /" \
+		devLib/Makefile
+	grep -q "soname,libwiringPi.so.$_soname" wiringPi/Makefile || {
+		error "the core soname rewrite did not apply"
+		return 1
+	}
+
+	# gpio/readall.c calls getAltSilence() and digitalReadSilence(). Both are
+	# defined and exported in wiringPi.c (they are the quiet variants of getAlt
+	# and digitalRead, without the diagnostic printf) but upstream never
+	# declared them in wiringPi.h. Older compilers accepted the implicit
+	# declaration and linked fine; GCC 14 makes it an error, so the gpio utility
+	# stopped building. The functions are right there - they only need
+	# prototypes, declared next to the pair they shadow.
+	sed -i 's|^extern int  digitalRead         (int pin) ;|&\nextern int  digitalReadSilence  (int pin) ;|' \
+		wiringPi/wiringPi.h
+	sed -i 's|^extern int  getAlt              (int pin) ;|&\nextern int  getAltSilence       (int pin) ;|' \
+		wiringPi/wiringPi.h
+	grep -q "digitalReadSilence" wiringPi/wiringPi.h && \
+	grep -q "getAltSilence" wiringPi/wiringPi.h || {
+		error "the wiringPi.h prototype patch did not apply"
+		return 1
+	}
+
+	# "gpio -v" must agree with the soname. This fork hardcodes the version as a
+	# #define in gpio.c rather than a version.h, and it says 2.20 regardless of
+	# the DYN_VERS_* make variables, so it is set here.
+	sed -i 's|^#define\tVERSION\t*".*"|#define\tVERSION\t\t\t"'"$_soname"'"|' gpio/gpio.c
+	grep -q "define.*VERSION.*\"$_soname\"" gpio/gpio.c || {
+		error "the gpio VERSION patch did not apply"
+		return 1
+	}
+
+	cd "$srcdir"
+	default_prepare || true
+}
+
+build() {
+	# VERSION is assembled from DYN_VERS_MAJ and DYN_VERS_MIN in this fork.
+	cd "$srcdir/WiringNP/wiringPi"
+	make clean || true
+	make \
+		CFLAGS="$CFLAGS -fcommon -fPIC -I." \
+		LDFLAGS="$LDFLAGS" \
+		DYN_VERS_MAJ=3 DYN_VERS_MIN=20 \
+		-j $(nproc)
+	ln -sf libwiringPi.so."$_soname" libwiringPi.so
+
+	cd "$srcdir/WiringNP/devLib"
+	make clean || true
+	make \
+		CFLAGS="$CFLAGS -fcommon -fPIC -I. -I../wiringPi" \
+		LDFLAGS="$LDFLAGS -L../wiringPi" \
+		DYN_VERS_MAJ=3 DYN_VERS_MIN=20 \
+		-j $(nproc)
+	ln -sf libwiringPiDev.so."$_soname" libwiringPiDev.so
+
+	cd "$srcdir/WiringNP/gpio"
+	make clean || true
+	make \
+		CFLAGS="$CFLAGS -fcommon -I../wiringPi -I../devLib" \
+		LDFLAGS="$LDFLAGS -L../wiringPi -L../devLib" \
+		DYN_VERS_MAJ=3 DYN_VERS_MIN=20 \
+		-j $(nproc)
+}
+
+check() {
+	cd "$srcdir/WiringNP"
+	local got
+	got=$(readelf -d wiringPi/libwiringPi.so."$_soname" | sed -n 's/.*SONAME.*\[\(.*\)\].*/\1/p')
+	[ "$got" = "libwiringPi.so.$_soname" ] || { error "core soname is '$got'"; return 1; }
+	got=$(readelf -d devLib/libwiringPiDev.so."$_soname" | sed -n 's/.*SONAME.*\[\(.*\)\].*/\1/p')
+	[ "$got" = "libwiringPiDev.so.$_soname" ] || { error "devLib soname is '$got'"; return 1; }
+
+	# The gpio utility is the on-board debugging tool, so prove it was built and
+	# links against the renamed library rather than assuming the make succeeded.
+	[ -x gpio/gpio ] || { error "the gpio utility was not built"; return 1; }
+	./gpio/gpio -v 2>/dev/null | grep -q "gpio version: $_soname" || {
+		error "gpio -v does not report $_soname: $(./gpio/gpio -v 2>&1 | head -1)"
+		return 1
+	}
+	readelf -d gpio/gpio | grep -q "libwiringPi.so.$_soname" || {
+		error "gpio does not link libwiringPi.so.$_soname"
+		return 1
+	}
+}
+
+package() {
+	cd "$srcdir/WiringNP"
+
+	install -Dm755 wiringPi/libwiringPi.so."$_soname" \
+		"$pkgdir"/usr/lib/libwiringPi.so."$_soname"
+	ln -sf libwiringPi.so."$_soname" "$pkgdir"/usr/lib/libwiringPi.so
+
+	install -Dm755 devLib/libwiringPiDev.so."$_soname" \
+		"$pkgdir"/usr/lib/libwiringPiDev.so."$_soname"
+	ln -sf libwiringPiDev.so."$_soname" "$pkgdir"/usr/lib/libwiringPiDev.so
+
+	# The gpio utility: needed for checking pin state and modes on the board.
+	install -Dm755 gpio/gpio "$pkgdir"/usr/bin/gpio
+
+	if [ -f COPYING.LESSER ]; then
+		install -Dm644 COPYING.LESSER \
+			"$pkgdir"/usr/share/licenses/$pkgname/COPYING.LESSER
+	fi
+}

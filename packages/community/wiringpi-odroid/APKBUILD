@@ -1,0 +1,194 @@
+# Contributor: MW0MWZ <andy@mw0mwz.co.uk>
+# Maintainer: MW0MWZ <andy@mw0mwz.co.uk>
+pkgname=wiringpi-odroid
+pkgver=3.9
+pkgrel=0
+_gitcommit=""
+pkgdesc="Hardkernel wiringPi for the Odroid XU3/XU4/HC1/HC2, built with the wiringPi 3.20 soname"
+url="https://github.com/hardkernel/wiringPi"
+arch="armhf"
+license="LGPL-3.0-or-later"
+makedepends="
+	autoconf
+	automake
+	bash
+	binutils
+	build-base
+	git
+	libtool
+	linux-headers
+	patchelf
+	pkgconf
+	pkgconf-dev
+	"
+depends=""
+source=""
+# No upstream test suite, but check() below asserts the soname, which is the
+# one thing this package exists to get right - so it must actually run.
+giturl="https://github.com/hardkernel/wiringPi.git"
+
+# See wiringpi-orangepi for the reasoning behind the forced soname, the absence
+# of a "wiringpi" provides, and why there is no -dev subpackage.
+#
+# This fork is the awkward one of the three. It uses autotools rather than the
+# hand-written Makefiles the other wiringPi lines kept, which means four
+# adjustments are needed on musl:
+#
+#  1. configure contains bashisms and fails under busybox ash with a syntax
+#     error, so it is run under bash explicitly.
+#  2. odroidc1.c and odroidc2.c include asm/ioctl.h, so kernel headers are
+#     needed even though those boards are not ones we ship.
+#  3. configure.ac runs PKG_CHECK_MODULES([LIBCRYPT], [libcrypt]). Alpine has no
+#     libcrypt.pc because musl puts crypt() in libc, so the check can never
+#     succeed. PKG_CHECK_MODULES skips its pkg-config query when both _CFLAGS
+#     and _LIBS are already set, so they are passed in rather than patching
+#     configure.ac. crypt() itself links fine against musl.
+#  4. The soname cannot be set by the build. libtool derives it from
+#     -version-info as libNAME.so.(current - age), so it can emit .so.2 or .so.3
+#     but never .so.3.20, which is a wiringPi-style MAJOR.MINOR soname rather
+#     than a libtool one. It is therefore set afterwards with patchelf.
+#
+# That last point is a standing maintenance cost worth knowing about: this
+# package does not get its soname from its build system, so if Hardkernel change
+# -version-info the package keeps building and keeps working, while silently no
+# longer matching whatever they intended. check() asserts the result instead.
+#
+# Upstream also builds every Odroid model - C1, C2, C4, C5, HC4, M1, M2, N1, N2
+# and XU3. Only odroidxu3.c is relevant to us; XU4, HC1 and HC2 all run it.
+_soname=3.20
+
+prepare() {
+	rm -rf "$srcdir/wiringPi"
+
+	msg "Cloning Hardkernel wiringPi from $giturl"
+	git clone "$giturl" "$srcdir/wiringPi"
+	cd "$srcdir/wiringPi"
+	msg "Hardkernel wiringPi git version: $(git describe --tags --always)"
+
+	[ -f wiringPi/odroidxu3.c ] || {
+		error "odroidxu3.c is gone from upstream - the XU3/XU4 board support this package exists for"
+		return 1
+	}
+
+	# "gpio -v" must agree with the soname, and wiringPiVersion() returns
+	# VERSION_MAJOR/VERSION_MINOR from this same header, so one patch covers
+	# both paths gpio.c can print from. Note VERSION_MINOR is a STRING in this
+	# fork - gpio.c prints it with %s, not %d - so the quotes are required.
+	cat > version.h <<-EOF
+		#define VERSION "$_soname"
+		#define VERSION_MAJOR ${_soname%%.*}
+		#define VERSION_MINOR "${_soname##*.}"
+	EOF
+
+	# configure.ac's AC_INIT version is deliberately left alone. autotools does
+	# generate config.h with its own VERSION define, but gpio.c includes
+	# ../version.h explicitly and never config.h, so version.h above is what it
+	# actually prints. Touching AC_INIT would change PACKAGE_VERSION, which
+	# nothing we ship reads - the libraries take their soname from patchelf.
+
+	cd "$srcdir"
+	default_prepare || true
+}
+
+build() {
+	cd "$srcdir/wiringPi"
+
+	./autogen.sh
+	CONFIG_SHELL=/bin/bash bash ./configure \
+		--build="$CBUILD" \
+		--host="$CHOST" \
+		--prefix=/usr \
+		LIBCRYPT_CFLAGS=" " \
+		LIBCRYPT_LIBS=" "
+	make -j $(nproc)
+
+	# libtool cannot express a MAJOR.MINOR soname; set it on the built objects.
+	patchelf --set-soname "libwiringPi.so.$_soname" \
+		wiringPi/.libs/libwiringPi.so.2.0.0
+	patchelf --set-soname "libwiringPiDev.so.$_soname" \
+		devLib/.libs/libwiringPiDev.so.2.0.0
+
+	# Renaming a soname orphans everything linked against the old one. libtool
+	# links devLib and the gpio utility against libwiringPi.so.2, so without
+	# this they keep a NEEDED entry for a soname nothing provides any more and
+	# abuild fails resolving it ("libwiringPi.so.2: path not found").
+	local f
+	for f in devLib/.libs/libwiringPiDev.so.2.0.0 \
+	         gpio/.libs/gpio gpio/gpio \
+	         wiringPiD/.libs/wiringPiD wiringPiD/wiringPiD; do
+		[ -f "$f" ] || continue
+		# Skip libtool's wrapper scripts; only real ELF objects carry NEEDED.
+		head -c4 "$f" | grep -q ELF || continue
+		patchelf --replace-needed "libwiringPi.so.2" "libwiringPi.so.$_soname" "$f" || true
+		patchelf --replace-needed "libwiringPiDev.so.2" "libwiringPiDev.so.$_soname" "$f" || true
+	done
+
+	# Nothing installed may still reference the old sonames.
+	for f in $(find wiringPi/.libs devLib/.libs gpio -type f 2>/dev/null); do
+		head -c4 "$f" | grep -q ELF || continue
+		if readelf -d "$f" 2>/dev/null | grep -qE "NEEDED.*libwiringPi(Dev)?\.so\.2$"; then
+			error "$f still needs a .so.2 soname that no longer exists"
+			return 1
+		fi
+	done
+}
+
+check() {
+	cd "$srcdir/wiringPi"
+	local got
+	got=$(readelf -d wiringPi/.libs/libwiringPi.so.2.0.0 | sed -n 's/.*SONAME.*\[\(.*\)\].*/\1/p')
+	[ "$got" = "libwiringPi.so.$_soname" ] || { error "core soname is '$got'"; return 1; }
+	got=$(readelf -d devLib/.libs/libwiringPiDev.so.2.0.0 | sed -n 's/.*SONAME.*\[\(.*\)\].*/\1/p')
+	[ "$got" = "libwiringPiDev.so.$_soname" ] || { error "devLib soname is '$got'"; return 1; }
+
+	# The gpio utility is the on-board debugging tool; prove it exists and that
+	# the soname rename did not leave it pointing at a library nothing provides.
+	local g=""
+	head -c4 gpio/.libs/gpio 2>/dev/null | grep -q ELF && g=gpio/.libs/gpio
+	[ -n "$g" ] || { head -c4 gpio/gpio 2>/dev/null | grep -q ELF && g=gpio/gpio; }
+	[ -n "$g" ] || { error "the gpio utility was not built"; return 1; }
+	# NOT run as "gpio -v": in this fork doVersion() calls piBoardId(), which
+	# reads /proc/device-tree/model and exits with EXIT_FAILURE when it cannot
+	# identify the board. That would fail in any build container, which is not an
+	# Odroid, so the version is asserted from the binary and the header instead.
+	grep -q "^#define VERSION \"$_soname\"" version.h || {
+		error "version.h does not define VERSION as $_soname"
+		return 1
+	}
+	strings "$g" | grep -qx "$_soname" || {
+		error "the gpio binary does not embed the version string $_soname"
+		return 1
+	}
+	readelf -d "$g" | grep -q "libwiringPi.so.$_soname" || {
+		error "gpio does not link libwiringPi.so.$_soname"
+		return 1
+	}
+}
+
+package() {
+	cd "$srcdir/wiringPi"
+
+	install -Dm755 wiringPi/.libs/libwiringPi.so.2.0.0 \
+		"$pkgdir"/usr/lib/libwiringPi.so."$_soname"
+	ln -sf libwiringPi.so."$_soname" "$pkgdir"/usr/lib/libwiringPi.so
+
+	install -Dm755 devLib/.libs/libwiringPiDev.so.2.0.0 \
+		"$pkgdir"/usr/lib/libwiringPiDev.so."$_soname"
+	ln -sf libwiringPiDev.so."$_soname" "$pkgdir"/usr/lib/libwiringPiDev.so
+
+	# libtool leaves the real binary in .libs and a wrapper script at gpio/gpio.
+	# Pick the ELF one explicitly rather than falling back silently.
+	if head -c4 gpio/.libs/gpio 2>/dev/null | grep -q ELF; then
+		install -Dm755 gpio/.libs/gpio "$pkgdir"/usr/bin/gpio
+	elif head -c4 gpio/gpio 2>/dev/null | grep -q ELF; then
+		install -Dm755 gpio/gpio "$pkgdir"/usr/bin/gpio
+	else
+		error "no gpio ELF binary found to install"
+		return 1
+	fi
+
+	if [ -f COPYING.LESSER ]; then
+		install -Dm644 COPYING.LESSER \
+			"$pkgdir"/usr/share/licenses/$pkgname/COPYING.LESSER
+	fi
+}

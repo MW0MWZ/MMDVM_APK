@@ -1,0 +1,141 @@
+# Contributor: MW0MWZ <andy@mw0mwz.co.uk>
+# Maintainer: MW0MWZ <andy@mw0mwz.co.uk>
+pkgname=wiringpi-orangepi
+pkgver=2.58
+pkgrel=0
+_gitcommit=""
+pkgdesc="wiringOP GPIO library for the Orange Pi Zero, built with the wiringPi 3.20 soname"
+url="https://github.com/orangepi-xunlong/wiringOP"
+arch="armhf"
+license="LGPL-3.0-or-later"
+makedepends="
+	build-base
+	git
+	linux-headers
+	"
+depends=""
+source=""
+# No upstream test suite, but check() below asserts the soname, which is the
+# one thing this package exists to get right - so it must actually run.
+giturl="https://github.com/orangepi-xunlong/wiringOP.git"
+
+# MMDVM-Display is linked against libwiringPi.so.3.20 and libwiringPiDev.so.3.20
+# and is built once for armhf, shared with the Raspberry Pi images. wiringOP is
+# its own line of development at 2.58, so the soname is forced to 3.20 here to
+# satisfy that link. The thirteen entry points MMDVM-Display uses - wiringPiSetup,
+# pinMode, digitalWrite and the ten HD44780 lcd* calls - are all present and carry
+# the historic wiringPi signatures, so 3.20 is a compatibility label for the one
+# consumer we control, not a claim about upstream's ABI.
+#
+# This package deliberately does NOT provide the bare name "wiringpi". Nothing
+# depends on that name - mmdvmhost depends on the sonames - and providing it would
+# let "apk add wiringpi" resolve here instead of to the Raspberry Pi library.
+#
+# It cannot be co-installed with wiringpi or the other board variants: apk treats
+# a soname as exclusive and refuses a second provider of so:libwiringPi.so.3.20.
+# That is intended. One board, one GPIO library.
+#
+# No -dev subpackage and no headers: every fork ships its own divergent copy of
+# wiringPi.h, and four packages claiming /usr/include/wiringPi.h would collide.
+# Nothing in Pi-Star builds against wiringPi.
+_soname=3.20
+
+prepare() {
+	rm -rf "$srcdir/wiringOP"
+
+	msg "Cloning wiringOP from $giturl"
+	git clone "$giturl" "$srcdir/wiringOP"
+	cd "$srcdir/wiringOP"
+	msg "wiringOP git version: $(git describe --tags --always)"
+
+	# "gpio -v" must agree with the soname, and wiringPiVersion() returns
+	# VERSION_MAJOR/VERSION_MINOR from this same header, so one patch covers
+	# both paths gpio.c can print from.
+	#
+	# Note upstream's own two sources disagree: VERSION says 2.58 while
+	# version.h says 2.46, so gpio -v already misreports before we touch it.
+	cat > version.h <<-EOF
+		#define VERSION "$_soname"
+		#define VERSION_MAJOR ${_soname%%.*}
+		#define VERSION_MINOR ${_soname##*.}
+	EOF
+
+	cd "$srcdir"
+	default_prepare || true
+}
+
+build() {
+	cd "$srcdir/wiringOP"
+
+	# VERSION names the output file, WIRINGPI_SONAME_SUFFIX sets the recorded
+	# soname. Both are needed: passing only VERSION gives a file called
+	# libwiringPi.so.3.20 whose soname is still plain libwiringPi.so.
+	cd "$srcdir/wiringOP/wiringPi"
+	make clean || true
+	make \
+		CFLAGS="$CFLAGS -fcommon -fPIC -I." \
+		LDFLAGS="$LDFLAGS" \
+		VERSION="$_soname" \
+		WIRINGPI_SONAME_SUFFIX=".$_soname" \
+		-j $(nproc)
+	ln -sf libwiringPi.so."$_soname" libwiringPi.so
+
+	cd "$srcdir/wiringOP/devLib"
+	make clean || true
+	make \
+		CFLAGS="$CFLAGS -fcommon -fPIC -I. -I../wiringPi" \
+		LDFLAGS="$LDFLAGS -L../wiringPi" \
+		VERSION="$_soname" \
+		WIRINGPI_SONAME_SUFFIX=".$_soname" \
+		-j $(nproc)
+	ln -sf libwiringPiDev.so."$_soname" libwiringPiDev.so
+
+	cd "$srcdir/wiringOP/gpio"
+	make clean || true
+	make \
+		CFLAGS="$CFLAGS -fcommon -I../wiringPi -I../devLib" \
+		LDFLAGS="$LDFLAGS -L../wiringPi -L../devLib" \
+		-j $(nproc)
+}
+
+check() {
+	cd "$srcdir/wiringOP"
+	# The soname is the whole point of this package, so prove it rather than
+	# trusting the make variables to have been honoured.
+	local got
+	got=$(readelf -d wiringPi/libwiringPi.so."$_soname" | sed -n 's/.*SONAME.*\[\(.*\)\].*/\1/p')
+	[ "$got" = "libwiringPi.so.$_soname" ] || { error "core soname is '$got'"; return 1; }
+	got=$(readelf -d devLib/libwiringPiDev.so."$_soname" | sed -n 's/.*SONAME.*\[\(.*\)\].*/\1/p')
+	[ "$got" = "libwiringPiDev.so.$_soname" ] || { error "devLib soname is '$got'"; return 1; }
+
+	# The gpio utility is the on-board debugging tool; prove it was built and
+	# links against the renamed library.
+	[ -x gpio/gpio ] || { error "the gpio utility was not built"; return 1; }
+	./gpio/gpio -v 2>/dev/null | grep -q "gpio version: $_soname" || {
+		error "gpio -v does not report $_soname: $(./gpio/gpio -v 2>&1 | head -1)"
+		return 1
+	}
+	readelf -d gpio/gpio | grep -q "libwiringPi.so.$_soname" || {
+		error "gpio does not link libwiringPi.so.$_soname"
+		return 1
+	}
+}
+
+package() {
+	cd "$srcdir/wiringOP"
+
+	install -Dm755 wiringPi/libwiringPi.so."$_soname" \
+		"$pkgdir"/usr/lib/libwiringPi.so."$_soname"
+	ln -sf libwiringPi.so."$_soname" "$pkgdir"/usr/lib/libwiringPi.so
+
+	install -Dm755 devLib/libwiringPiDev.so."$_soname" \
+		"$pkgdir"/usr/lib/libwiringPiDev.so."$_soname"
+	ln -sf libwiringPiDev.so."$_soname" "$pkgdir"/usr/lib/libwiringPiDev.so
+
+	install -Dm755 gpio/gpio "$pkgdir"/usr/bin/gpio
+
+	if [ -f COPYING.LESSER ]; then
+		install -Dm644 COPYING.LESSER \
+			"$pkgdir"/usr/share/licenses/$pkgname/COPYING.LESSER
+	fi
+}

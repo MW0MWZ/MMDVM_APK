@@ -21,6 +21,9 @@ on:
           - p25clients
           - pocsagclients
           - wiringpi
+          - wiringpi-nanopi
+          - wiringpi-odroid
+          - wiringpi-orangepi
           - ysfclients
       packages:
         description: 'Several packages, space separated (overrides package; used by the update check)'
