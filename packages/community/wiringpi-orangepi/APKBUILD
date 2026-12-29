@@ -95,6 +95,84 @@ prepare() {
 		#define VERSION_MINOR ${_soname##*.}
 	EOF
 
+	# Board detection. piBoardId() reads a BOARD= line from /etc/orangepi-release
+	# or /etc/armbian-release, which exist on Xunlong's own image and on Armbian
+	# and nowhere else - so on Alpine it gives up before reading anything and
+	# every entry point reports "Unable to determine board revision".
+	#
+	# The BOARD= value is a fixed property of the board, so it is derived from
+	# the device tree when neither file is there, and handed back as a stream
+	# the existing parser consumes unchanged. That keeps the change to one
+	# helper and one if, which matters on a fork that has to be rebased. Either
+	# release file still wins when present, so an Armbian host is unaffected.
+	cat > "$srcdir/dtfallback.c" <<'DTFB'
+/* Alpine is neither Xunlong's image nor Armbian, so neither release file is
+ * ever there and piBoardId() gives up before it reads anything. The BOARD=
+ * value it wants is a fixed property of the board, so it is derived from the
+ * device tree instead and handed back as a stream the existing parser reads
+ * unchanged.
+ *
+ * Tokens are compared whole rather than by prefix, so a longer compatible
+ * string that merely starts with a shorter board's cannot match it:
+ * xunlong,orangepi-zero-plus2 is not an orangepi-zero and wants a different
+ * pin map. strcmp rather than strcasecmp, because device tree compatible
+ * strings are canonically lower case and it avoids depending on strings.h. */
+#ifndef DT_COMPATIBLE_PATH
+#define DT_COMPATIBLE_PATH "/proc/device-tree/compatible"
+#endif
+static FILE *openBoardReleaseFromDT (void)
+{
+	static const struct { const char *compat ; const char *board ; } dtBoards [] =
+	{
+		{ "xunlong,orangepi-zero", "orangepizero" },
+	} ;
+	static char line [64] ;
+	char buf [1024] ;
+	size_t n, pos ;
+	unsigned int i ;
+	FILE *f ;
+
+	if ((f = fopen (DT_COMPATIBLE_PATH, "r")) == NULL)
+		return NULL ;
+	n = fread (buf, 1, sizeof (buf) - 1, f) ;
+	fclose (f) ;
+	if (n == 0)
+		return NULL ;
+	buf [n] = 0 ;
+
+	/* NUL-separated list of strings. */
+	for (pos = 0 ; pos < n ; pos += strlen (&buf [pos]) + 1)
+		for (i = 0 ; i < sizeof (dtBoards) / sizeof (dtBoards [0]) ; ++i)
+			if (strcmp (&buf [pos], dtBoards [i].compat) == 0)
+			{
+				snprintf (line, sizeof (line), "BOARD=%s\n", dtBoards [i].board) ;
+				return fmemopen (line, strlen (line), "r") ;
+			}
+	return NULL ;
+}
+DTFB
+	awk -v f="$srcdir/dtfallback.c" '
+		/^void piBoardId \(int \* model\)/ && !ins {
+			while ((getline l < f) > 0) print l
+			print ""
+			ins = 1
+		}
+		{ print }
+	' wiringPi/wiringPi.c > wiringPi/.wp.new
+	mv wiringPi/.wp.new wiringPi/wiringPi.c
+	grep -q "openBoardReleaseFromDT" wiringPi/wiringPi.c || {
+		error "the device tree fallback was not inserted"
+		return 1
+	}
+
+	# One more rung on the existing ladder, so the release files still win.
+	sed -i 's|^\t\t\tpiGpioLayoutOops ("Unable to open /etc/orangepi-release or /etc/armbian-release.");|\t\t\tif ((cpuFd = openBoardReleaseFromDT ()) == NULL)\n\t\t\t\tpiGpioLayoutOops ("Unable to open /etc/orangepi-release or /etc/armbian-release.");|' \
+		wiringPi/wiringPi.c
+	grep -q "if ((cpuFd = openBoardReleaseFromDT ()) == NULL)" wiringPi/wiringPi.c || {
+		error "the fallback was not wired into piBoardId"
+		return 1
+	}
+
 	cd "$srcdir"
 	default_prepare || true
 }
