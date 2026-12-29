@@ -185,6 +185,12 @@ jobs:
               NXDNCLIENTS_GITURL=$(grep "^nxdnclients_giturl=" "$PACKAGE_DIR/APKBUILD" | head -1 | cut -d'"' -f2)
               DSTARGATEWAY_GITURL=$(grep "^dstargateway_giturl=" "$PACKAGE_DIR/APKBUILD" | head -1 | cut -d'"' -f2)
 
+              # Optional: take the version from a DIFFERENT repository than the one
+              # being built. The board wiringPi ports use this to follow upstream
+              # WiringPi, because their version is an ABI label shared with the
+              # wiringpi package rather than a statement about their own fork.
+              VERSION_GITURL=$(grep "^_version_giturl=" "$PACKAGE_DIR/APKBUILD" | head -1 | cut -d'"' -f2)
+
               # Determine which URL to use for version detection
               if [ -n "$GITURL" ]; then
                 echo "Primary git URL: $GITURL"
@@ -217,6 +223,20 @@ jobs:
               else
                 GIT_COMMIT="unknown"
                 PKG_VERSION="$(date +%Y.%m.%d)"
+              fi
+
+              # A package can pin its version to a different repository. This runs
+              # after the detection above and overrides PKG_VERSION only - GIT_COMMIT
+              # must keep pointing at the package's own source, because _gitcommit
+              # pins the checkout and the other repository's hashes do not exist there.
+              if [ -n "$VERSION_GITURL" ]; then
+                git clone --depth 1 "$VERSION_GITURL" "$TEMP_DIR/versionsrc"
+                if [ ! -f "$TEMP_DIR/versionsrc/VERSION" ]; then
+                  echo "ERROR: $VERSION_GITURL has no VERSION file to pin the version to"
+                  exit 1
+                fi
+                PKG_VERSION=$(tr -d '[:space:]' < "$TEMP_DIR/versionsrc/VERSION")
+                echo "Version pinned to $VERSION_GITURL: $PKG_VERSION"
               fi
             
               # Determine release number by checking ALL architectures and Alpine versions

@@ -113,6 +113,30 @@ jobs:
             echo ""
           done
           
+          # The board wiringPi ports must rebuild whenever wiringpi itself does.
+          # They are forks of different trees, so an upstream WiringPi commit does
+          # not touch them and the loop above will never pick them up - but they
+          # take both their version and their soname from upstream WiringPi, and
+          # MMDVM-Display is linked against whatever soname wiringpi produced. Left
+          # behind, they would keep providing the old soname and stop resolving on
+          # every board while the Raspberry Pi images carried on working.
+          case " $PACKAGES_TO_BUILD " in
+            *" wiringpi "*)
+              for _port in wiringpi-nanopi wiringpi-odroid wiringpi-orangepi; do
+                case " $PACKAGES_TO_BUILD " in
+                  *" $_port "*) ;;
+                  *)
+                    if [ -f "packages/community/$_port/APKBUILD" ]; then
+                      echo "  wiringpi changed - also rebuilding $_port"
+                      PACKAGES_TO_BUILD="$PACKAGES_TO_BUILD $_port"
+                      UPDATED_COUNT=$((UPDATED_COUNT + 1))
+                    fi
+                    ;;
+                esac
+              done
+              ;;
+          esac
+
           # Trim whitespace
           PACKAGES_TO_BUILD=$(echo "$PACKAGES_TO_BUILD" | xargs)
           

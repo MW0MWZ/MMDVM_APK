@@ -32,10 +32,30 @@ giturl="https://github.com/friendlyarm/WiringNP.git"
 # package correctly on a current toolchain. Both are applied in prepare() rather
 # than carried as patch files, because each is a single line and a patch file
 # would be more fragile against upstream reformatting than a targeted edit.
-_soname=3.20
+# The soname is NOT hardcoded. MMDVM-Display is linked against whatever soname
+# the wiringpi package produced, and that follows upstream WiringPi's VERSION
+# file - the same file this repository's build reads to set wiringpi's pkgver.
+# Pinning a literal here would keep working until upstream bumped, and then every
+# board would stop resolving so:libwiringPi.so.<new> while the Raspberry Pi
+# carried on fine. It is read from upstream in prepare() and cached in $srcdir,
+# because package() runs under fakeroot and cannot inherit a shell variable.
+_wiringpi_upstream="https://github.com/WiringPi/WiringPi.git"
+# The version is an ABI label shared with the wiringpi package, not a claim
+# about this fork, so it follows upstream WiringPi. See _wiringpi_upstream.
+_version_giturl="https://github.com/WiringPi/WiringPi.git"
 
 prepare() {
-	rm -rf "$srcdir/WiringNP"
+	rm -rf "$srcdir/WiringNP" "$srcdir/wiringpi-upstream"
+
+	# Authoritative soname, straight from upstream WiringPi.
+	git clone --depth 1 "$_wiringpi_upstream" "$srcdir/wiringpi-upstream"
+	tr -d "[:space:]" < "$srcdir/wiringpi-upstream/VERSION" > "$srcdir/.soname"
+	_soname=$(cat "$srcdir/.soname")
+	case "$_soname" in
+		[0-9]*.[0-9]*) msg "wiringPi soname from upstream: $_soname" ;;
+		*) error "upstream VERSION is not a version: '$_soname'"; return 1 ;;
+	esac
+
 
 	msg "Cloning WiringNP from $giturl"
 	git clone "$giturl" "$srcdir/WiringNP"
@@ -99,6 +119,7 @@ prepare() {
 }
 
 build() {
+	local _soname=$(cat "$srcdir/.soname")
 	# VERSION is assembled from DYN_VERS_MAJ and DYN_VERS_MIN in this fork.
 	cd "$srcdir/WiringNP/wiringPi"
 	make clean || true
@@ -128,6 +149,7 @@ build() {
 }
 
 check() {
+	local _soname=$(cat "$srcdir/.soname")
 	cd "$srcdir/WiringNP"
 	local got
 	got=$(readelf -d wiringPi/libwiringPi.so."$_soname" | sed -n 's/.*SONAME.*\[\(.*\)\].*/\1/p')
@@ -138,8 +160,15 @@ check() {
 	# The gpio utility is the on-board debugging tool, so prove it was built and
 	# links against the renamed library rather than assuming the make succeeded.
 	[ -x gpio/gpio ] || { error "the gpio utility was not built"; return 1; }
-	./gpio/gpio -v 2>/dev/null | grep -q "gpio version: $_soname" || {
-		error "gpio -v does not report $_soname: $(./gpio/gpio -v 2>&1 | head -1)"
+	# The libraries are not installed yet, so the loader cannot find them by
+	# soname - point it at the build tree. Safe to execute in a build container
+	# on this fork: the -v path prints and exits before any wiringPiSetup, and
+	# doVersion() here does not call piBoardId (unlike the Odroid fork, which
+	# reads /proc/device-tree/model and exits on anything that is not an Odroid).
+	local lp="$srcdir/WiringNP/wiringPi:$srcdir/WiringNP/devLib"
+	LD_LIBRARY_PATH="$lp" ./gpio/gpio -v 2>/dev/null \
+		| grep -q "gpio version: $_soname" || {
+		error "gpio -v does not report $_soname: $(LD_LIBRARY_PATH="$lp" ./gpio/gpio -v 2>&1 | head -1)"
 		return 1
 	}
 	readelf -d gpio/gpio | grep -q "libwiringPi.so.$_soname" || {
@@ -149,6 +178,7 @@ check() {
 }
 
 package() {
+	local _soname=$(cat "$srcdir/.soname")
 	cd "$srcdir/WiringNP"
 
 	install -Dm755 wiringPi/libwiringPi.so."$_soname" \
