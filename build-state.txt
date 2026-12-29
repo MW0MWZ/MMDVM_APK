@@ -1,8 +1,7 @@
 built aprsclients _gitcommit=1421dbe
 built dmrclients _dmrgateway_gitcommit=4513514,_gitcommit=1dd5383,_mmdvm_cm_gitcommit=1dd5383
 built dstarclients _gitcommit=ba7af1c
-built dstarrepeater _gitcommit=b42c588
-tried dstarrepeater _gitcommit=d845b49 1
+built dstarrepeater _gitcommit=d845b49
 built fmclients _gitcommit=38c27d3
 built mmdvmhost _cal_gitcommit=888aa8e,_display_gitcommit=ede9a9b,_gitcommit=c0fde1d,_info_gitcommit=69d6c09,_oled_gitcommit=1163985
 built musl-armhf-compat -
@@ -13,5 +12,4 @@ built wiringpi _gitcommit=31f49ec
 built wiringpi-nanopi _gitcommit=3e6817c,_version_gitcommit=31f49ec
 built wiringpi-odroid _gitcommit=df44ee6,_version_gitcommit=31f49ec
 built wiringpi-orangepi _gitcommit=0bb8611,_version_gitcommit=31f49ec
-built ysfclients _gitcommit=cf993c9,_mmdvm_cm_gitcommit=1dd5383
-tried ysfclients _gitcommit=846176d,_mmdvm_cm_gitcommit=1dd5383 1
+built ysfclients _gitcommit=846176d,_mmdvm_cm_gitcommit=1dd5383
