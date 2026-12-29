@@ -122,12 +122,20 @@ jobs:
           # every board while the Raspberry Pi images carried on working.
           case " $PACKAGES_TO_BUILD " in
             *" wiringpi "*)
-              for _port in wiringpi-nanopi wiringpi-odroid wiringpi-orangepi; do
+              # The ports provide the soname; mmdvmhost and dstarrepeater link against
+              # it and record it in their depends. wiringPi puts MAJOR.MINOR in its
+              # soname, so every upstream bump changes the string: 3.20 becomes 3.21
+              # and nothing in the repository provides the old one any more. The two
+              # consumers are checked against their OWN upstreams, which will not have
+              # moved, so without this they keep depending on a soname that no longer
+              # exists and stop installing - on Raspberry Pi images as much as on the
+              # boards. Everything that encodes the soname has to move together.
+              for _port in wiringpi-nanopi wiringpi-odroid wiringpi-orangepi mmdvmhost dstarrepeater; do
                 case " $PACKAGES_TO_BUILD " in
                   *" $_port "*) ;;
                   *)
                     if [ -f "packages/community/$_port/APKBUILD" ]; then
-                      echo "  wiringpi changed - also rebuilding $_port"
+                      echo "  wiringpi changed - also rebuilding $_port (soname follows it)"
                       PACKAGES_TO_BUILD="$PACKAGES_TO_BUILD $_port"
                       UPDATED_COUNT=$((UPDATED_COUNT + 1))
                     fi

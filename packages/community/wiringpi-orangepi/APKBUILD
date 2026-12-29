@@ -14,6 +14,20 @@ makedepends="
 	linux-headers
 	"
 depends=""
+provides="wiringpi"
+# mmdvmhost and dstarrepeater depend on the bare name "wiringpi" as well as on
+# the two sonames. A board library that does not provide the name cannot satisfy
+# them, and because it DOES conflict with the Raspberry Pi package on the sonames
+# apk cannot resolve the pair either way - it refuses the whole transaction:
+#
+#   ERROR: unable to select packages:
+#     wiringpi-3.20-r7:
+#       conflicts: wiringpi-odroid-3.20-r1[so:libwiringPi.so.3.20=3.20]
+#       satisfies: mmdvmhost-2026.12.23-r1[wiringpi]
+#
+# The Raspberry Pi package carries a provider_priority so it still wins any
+# choice apk makes unaided; board images install the port by name first, which
+# means there is no choice left to make.
 source=""
 # No upstream test suite, but check() below asserts the soname, which is the
 # one thing this package exists to get right - so it must actually run.
