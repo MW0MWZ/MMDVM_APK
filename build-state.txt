@@ -9,4 +9,7 @@ built nxdnclients _gitcommit=1dd5383,_mmdvm_cm_gitcommit=1dd5383,_nxdnclients_gi
 built p25clients _gitcommit=b7f7ff6
 built pocsagclients _gitcommit=d4ecd40
 built wiringpi _gitcommit=31f49ec
+built wiringpi-nanopi _gitcommit=
+built wiringpi-odroid _gitcommit=
+built wiringpi-orangepi _gitcommit=
 built ysfclients _gitcommit=cf993c9,_mmdvm_cm_gitcommit=1dd5383
