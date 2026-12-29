@@ -120,6 +120,93 @@ prepare() {
 		return 1
 	}
 
+	# Board detection. getBoardType() identifies an H3 in two steps: the
+	# Hardware line in /proc/cpuinfo, which mainline reports as "Allwinner sun8i
+	# Family" and the table matches once whitespace is stripped, and then a board
+	# ID read from /sys/class/sunxi_info/sys_info. That file is a FriendlyARM BSP
+	# artefact, created by the legacy sunxi_info driver, and mainline carries no
+	# such driver - so on Alpine's kernel the open fails, getBoardType() returns
+	# -1, and every entry point reports "Is not NanoPi based board".
+	#
+	# The board ID is a fixed property of the board, so it is derived from the
+	# device tree when the BSP file is absent. A BSP kernel still takes the
+	# sysfs path, so behaviour there is unchanged. This is a whole function
+	# rather than a one-line edit, hence the heredoc; it is still carried here
+	# rather than as a patch file, because upstream has not moved since April
+	# 2021 and a patch would only add offset fragility.
+	cat > "$srcdir/dtfallback.c" <<'DTFB'
+/* Mainline has no /sys/class/sunxi_info/sys_info - that file is a FriendlyARM
+ * BSP artefact, provided by the legacy sunxi_info driver. The board ID it
+ * carries is a fixed property of the board, so on a mainline kernel it is
+ * derived from the device tree instead. The "compatible" list is used rather
+ * than "model", because it is a stable machine-readable identifier while the
+ * model string is free text.
+ *
+ * Tokens are compared whole, not by prefix: "friendlyarm,nanopi-neo" is a
+ * prefix of "friendlyarm,nanopi-neo-air", and a prefix match would report a
+ * plain NEO on an NEO Air and hand back the wrong pin map. */
+#ifndef DT_COMPATIBLE_PATH
+#define DT_COMPATIBLE_PATH "/proc/device-tree/compatible"
+#endif
+static int getAllwinnerBoardIDFromDT(char* boardId, int boardIdMaxLen)
+{
+    static const struct { const char* compat; const char* id; } dtIds[] = {
+        { "friendlyarm,nanopi-neo",      "1(0)" },
+        { "friendlyarm,nanopi-neo-air",  "2(0)" },
+        { "friendlyarm,nanopi-neo-core", "5(0)" },
+    };
+    char buf[1024];
+    size_t n, pos;
+    unsigned i;
+    FILE* f;
+
+    if (!(f = fopen(DT_COMPATIBLE_PATH, "r")))
+        return -1;
+    n = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    if (n == 0)
+        return -1;
+    buf[n] = 0x00;
+
+    /* NUL-separated list of strings. */
+    for (pos = 0; pos < n; pos += strlen(&buf[pos]) + 1) {
+        for (i = 0; i < sizeof(dtIds) / sizeof(dtIds[0]); i++) {
+            if (strcasecmp(&buf[pos], dtIds[i].compat) == 0) {
+                memset(boardId, 0, boardIdMaxLen);
+                strncpy(boardId, dtIds[i].id, boardIdMaxLen - 1);
+                return 0;
+            }
+        }
+    }
+    return -1;
+}
+DTFB
+	awk -v f="$srcdir/dtfallback.c" '
+		/^static int getAllwinnerBoardID\(/ && !ins {
+			while ((getline l < f) > 0) print l
+			print ""
+			ins = 1
+		}
+		{ print }
+	' wiringPi/boardtype_friendlyelec.c > wiringPi/.bt.new
+	mv wiringPi/.bt.new wiringPi/boardtype_friendlyelec.c
+	grep -q "getAllwinnerBoardIDFromDT" wiringPi/boardtype_friendlyelec.c || {
+		error "the device tree fallback was not inserted"
+		return 1
+	}
+
+	# Scoped to the sysfs-open failure block, so the function's other -1 returns
+	# (empty file, field not found) are untouched: those mean the BSP file was
+	# there and did not have what we need, which the device tree cannot fix.
+	sed -i '/fopen("\/sys\/class\/sunxi_info\/sys_info", "r")/,/^    }/ \
+		s/return -1;/return getAllwinnerBoardIDFromDT(boardId, boardIdMaxLen);/' \
+		wiringPi/boardtype_friendlyelec.c
+	grep -q "return getAllwinnerBoardIDFromDT(boardId, boardIdMaxLen);" \
+		wiringPi/boardtype_friendlyelec.c || {
+		error "the board ID fallback was not wired into getAllwinnerBoardID"
+		return 1
+	}
+
 	# "gpio -v" must agree with the soname. This fork hardcodes the version as a
 	# #define in gpio.c rather than a version.h, and it says 2.20 regardless of
 	# the DYN_VERS_* make variables, so it is set here.
