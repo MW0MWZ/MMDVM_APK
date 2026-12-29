@@ -10,6 +10,9 @@ built p25clients _gitcommit=b7f7ff6
 built pocsagclients _gitcommit=d4ecd40
 built wiringpi _gitcommit=31f49ec
 built wiringpi-nanopi _gitcommit=
+tried wiringpi-nanopi _gitcommit=3e6817c,_version_gitcommit=31f49ec 1
 built wiringpi-odroid _gitcommit=
+tried wiringpi-odroid _gitcommit=df44ee6,_version_gitcommit=31f49ec 1
 built wiringpi-orangepi _gitcommit=
+tried wiringpi-orangepi _gitcommit=0bb8611,_version_gitcommit=31f49ec 1
 built ysfclients _gitcommit=cf993c9,_mmdvm_cm_gitcommit=1dd5383
