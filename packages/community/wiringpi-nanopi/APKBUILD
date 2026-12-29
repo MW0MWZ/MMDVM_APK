@@ -195,6 +195,21 @@ DTFB
 		return 1
 	}
 
+	# The LOGE on that path now fires on every call on a mainline kernel, and it
+	# writes to stderr without a newline, so three calls into the library run
+	# together into one line of apparent errors in front of output that is in
+	# fact correct. The open failing is the normal case here, not a fault, so
+	# the message goes; the same range scoping as below keeps the function's
+	# other diagnostics intact.
+	sed -i '/fopen("\/sys\/class\/sunxi_info\/sys_info", "r")/,/^    }/ \
+		{ /LOGE("open \/sys\/class\/sunxi_info\/sys_info failed\.");/d }' \
+		wiringPi/boardtype_friendlyelec.c
+	grep -q 'LOGE("open /sys/class/sunxi_info/sys_info failed.");' \
+		wiringPi/boardtype_friendlyelec.c && {
+		error "the sunxi_info LOGE was not removed"
+		return 1
+	}
+
 	# Scoped to the sysfs-open failure block, so the function's other -1 returns
 	# (empty file, field not found) are untouched: those mean the BSP file was
 	# there and did not have what we need, which the device tree cannot fix.
