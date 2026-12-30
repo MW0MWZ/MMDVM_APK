@@ -260,11 +260,15 @@ jobs:
               NXDNCLIENTS_GITURL=$(grep "^nxdnclients_giturl=" "$PACKAGE_DIR/APKBUILD" | head -1 | cut -d'"' -f2)
               DSTARGATEWAY_GITURL=$(grep "^dstargateway_giturl=" "$PACKAGE_DIR/APKBUILD" | head -1 | cut -d'"' -f2)
 
-              # Optional: take the version from a DIFFERENT repository than the one
-              # being built. The board wiringPi ports use this to follow upstream
-              # WiringPi, because their version is an ABI label shared with the
-              # wiringpi package rather than a statement about their own fork.
+              # Optional: take the version from a DIFFERENT repository than the
+              # one being built. No package uses this now - the board wiringPi
+              # ports did, to follow upstream WiringPi while their soname was
+              # forced to match it, and they publish their own versions since.
               VERSION_GITURL=$(grep "^_version_giturl=" "$PACKAGE_DIR/APKBUILD" | head -1 | cut -d'"' -f2)
+
+              # Reset per package: this runs in a loop, and a package that keeps
+              # its own pkgver must not leave the flag set for the next one.
+              PKGVER_FROM_APKBUILD=0
 
               # Determine which URL to use for version detection
               if [ -n "$GITURL" ]; then
@@ -297,7 +301,20 @@ jobs:
                 cd - > /dev/null
               else
                 GIT_COMMIT="unknown"
-                PKG_VERSION="$(date +%Y.%m.%d)"
+                # Nothing upstream to read a version from, so the APKBUILD's own
+                # pkgver IS the version - not a placeholder to overwrite. A
+                # vendored package (see WiringPi/) states the version of the
+                # source it actually carries, and stamping today's date over that
+                # would republish identical source under a new number every run
+                # and hide which release is in the package.
+                PKG_VERSION=$(grep -m1 '^pkgver=' "$PACKAGE_DIR/APKBUILD" | cut -d= -f2 | tr -d '"')
+                if [ -n "$PKG_VERSION" ]; then
+                  PKGVER_FROM_APKBUILD=1
+                  echo "No git URL found in APKBUILD, keeping its own pkgver: $PKG_VERSION"
+                else
+                  echo "No git URL and no pkgver in APKBUILD, using date-based version"
+                  PKG_VERSION="$(date +%Y.%m.%d)"
+                fi
               fi
 
               # A package can pin its version to a different repository. This runs
@@ -360,7 +377,11 @@ jobs:
             
               # Copy and update APKBUILD
               cp "$PACKAGE_DIR/APKBUILD" "$TEMP_DIR/"
-              sed -i "s/^pkgver=.*/pkgver=${PKG_VERSION}/" "$TEMP_DIR/APKBUILD"
+              if [ "$PKGVER_FROM_APKBUILD" = "1" ]; then
+                echo "Leaving pkgver as the APKBUILD declares it: $PKG_VERSION"
+              else
+                sed -i "s/^pkgver=.*/pkgver=${PKG_VERSION}/" "$TEMP_DIR/APKBUILD"
+              fi
               sed -i "s/^pkgrel=.*/pkgrel=${PKG_RELEASE}/" "$TEMP_DIR/APKBUILD"
               sed -i "s/^_gitcommit=.*/_gitcommit=\"${GIT_COMMIT}\"/" "$TEMP_DIR/APKBUILD"
             

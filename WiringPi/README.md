@@ -77,15 +77,44 @@ hundreds of lines of font data. The `rc set but not used` run in `w25q64.c`
 discards SPI transfer results, which is an error-handling design question in
 that driver rather than a warning to silence.
 
-## What is still done at build time
+## Versions, and why there is no longer a shared one
 
-The soname. It is read from upstream WiringPi's `VERSION` file during
-`prepare()`, because it has to match whatever the `wiringpi` package produced
-for the Raspberry Pi images - MMDVM-Display is linked against that soname and is
-built once for armhf and shared. Baking a literal into these trees would work
-until upstream bumped and then break every board at once, so `version.h`, the
-`gpio.c` `VERSION` define and the NanoPi's Makefile link lines are still
-generated or rewritten per build.
+Each tree publishes its own version: **nanopi 2.20**, **orangepi 2.58**,
+**odroid 3.17.1**. Nothing is read from upstream WiringPi any more, and nothing
+is generated at build time.
+
+It used to be. Each package cloned upstream WiringPi, read its `VERSION`, and
+stamped that number - 3.20 - onto the fork, rewriting `version.h`, the `gpio.c`
+`VERSION` define and the NanoPi's Makefile link lines to match. That existed for
+one reason: MMDVM-Display is built once for armhf and shared across every image,
+and it was linked against `libwiringPi.so.3.20`, so a library offering any other
+soname could not satisfy it.
+
+The libraries now carry an **unversioned soname**, `libwiringPi.so`. The linker
+records a library's `DT_SONAME`, not the filename it opened, so every consumer
+built against any of them records `libwiringPi.so` and apk asks for
+`so:libwiringPi.so` - which all four wiringPi packages provide, this project's
+three and the Raspberry Pi one. The version number stops being load-bearing, so
+each fork is free to state the truth about itself.
+
+Two of the three get there by doing nothing: wiringOP honours upstream's
+`WIRINGPI_SONAME_SUFFIX`, which defaults to empty, and WiringNP hardcodes an
+unversioned soname already. The Odroid tree is autotools, and libtool derives
+the soname from `-version-info` with no way to omit it, so the package rewrites
+it with `patchelf` after the build.
+
+What each package still does is **check**: that the tree's version agrees with
+`pkgver`, and that the soname in the built library is unversioned. A versioned
+soname is the exact fault this was rebuilt to remove, so it fails the build.
+
+Upstream's own numbering disagreed with itself in every tree - WiringNP said 2.0
+in its Makefiles and 2.20 in `gpio.c`; wiringOP said 2.58 in `VERSION` and 2.46
+in `version.h`; the Odroid fork said 3.17.1, 3.9, 3.0 and 2.0.0 in its
+changelog, `VERSION`, `AC_INIT` and pkg-config file. Each tree is harmonised to
+the highest number it mentioned. Deliberately left alone: libtool's
+`-version-info 2:0:0`, which is an ABI counter and not a release version,
+`Standards-Version`, `AC_PREREQ`, dependency versions such as `libc6 (>= 2.31)`,
+and historical changelog entries.
 
 ## Licensing
 

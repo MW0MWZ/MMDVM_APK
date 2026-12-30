@@ -1,3 +1,15 @@
+diff -ruN '--exclude=.git' /tmp/claude-1000/s/754066472740/scratchpad/forks/np/devLib/Makefile WiringPi/nanopi/devLib/Makefile
+--- /tmp/claude-1000/s/754066472740/scratchpad/forks/np/devLib/Makefile	2026-12-30 11:33:37.536544882 +0000
++++ WiringPi/nanopi/devLib/Makefile	2026-12-30 13:07:12.933048803 +0000
+@@ -21,7 +21,7 @@
+ #################################################################################
+ 
+ DYN_VERS_MAJ=2
+-DYN_VERS_MIN=0
++DYN_VERS_MIN=20
+ 
+ VERSION=$(DYN_VERS_MAJ).$(DYN_VERS_MIN)
+ DESTDIR=/usr
 diff -ruN '--exclude=.git' /tmp/claude-1000/s/754066472740/scratchpad/forks/np/.gitignore WiringPi/nanopi/.gitignore
 --- /tmp/claude-1000/s/754066472740/scratchpad/forks/np/.gitignore	2026-12-30 11:33:37.536544882 +0000
 +++ WiringPi/nanopi/.gitignore	1970-01-01 00:00:00.000000000 +0000
@@ -193,6 +205,18 @@ diff -ruN '--exclude=.git' /tmp/claude-1000/s/754066472740/scratchpad/forks/np/w
                              //LOGD("\t\tv=\"%s\"\n", p);
                              memset(boardId,0,boardIdMaxLen);
                              strncpy(boardId, p, boardIdMaxLen-1);
+diff -ruN '--exclude=.git' /tmp/claude-1000/s/754066472740/scratchpad/forks/np/wiringPi/Makefile WiringPi/nanopi/wiringPi/Makefile
+--- /tmp/claude-1000/s/754066472740/scratchpad/forks/np/wiringPi/Makefile	2026-12-30 11:33:37.540832450 +0000
++++ WiringPi/nanopi/wiringPi/Makefile	2026-12-30 13:07:12.932923125 +0000
+@@ -22,7 +22,7 @@
+ #################################################################################
+ 
+ DYN_VERS_MAJ=2
+-DYN_VERS_MIN=0
++DYN_VERS_MIN=20
+ 
+ VERSION=$(DYN_VERS_MAJ).$(DYN_VERS_MIN)
+ DESTDIR=/usr
 diff -ruN '--exclude=.git' /tmp/claude-1000/s/754066472740/scratchpad/forks/np/wiringPi/softPwm.c WiringPi/nanopi/wiringPi/softPwm.c
 --- /tmp/claude-1000/s/754066472740/scratchpad/forks/np/wiringPi/softPwm.c	2026-12-30 11:33:37.541000000 +0000
 +++ WiringPi/nanopi/wiringPi/softPwm.c	2026-12-30 12:55:12.957053662 +0000

@@ -1,35 +1,30 @@
 # Contributor: MW0MWZ <andy@mw0mwz.co.uk>
 # Maintainer: MW0MWZ <andy@mw0mwz.co.uk>
 pkgname=wiringpi-nanopi
-pkgver=2.46
+pkgver=2.20
 pkgrel=0
-pkgdesc="WiringNP GPIO library for the NanoPi Neo, built with the wiringPi 3.20 soname"
+pkgdesc="WiringNP GPIO library for the NanoPi Neo"
 url="https://github.com/friendlyarm/WiringNP"
 arch="armhf"
 license="LGPL-3.0-or-later"
 makedepends="
 	build-base
-	git
 	linux-headers
 	"
 depends=""
 provides="wiringpi"
-# mmdvmhost and dstarrepeater depend on the bare name "wiringpi" as well as on
-# the two sonames. A board library that does not provide the name cannot satisfy
-# them, and because it DOES conflict with the Raspberry Pi package on the sonames
-# apk cannot resolve the pair either way - it refuses the whole transaction:
+# See wiringpi-orangepi for the reasoning behind the unversioned soname, the
+# bare "wiringpi" provides and why there is no -dev subpackage. The same
+# applies here; only the fork and the board differ.
 #
-#   ERROR: unable to select packages:
-#     wiringpi-3.20-r7:
-#       conflicts: wiringpi-odroid-3.20-r1[so:libwiringPi.so.3.20=3.20]
-#       satisfies: mmdvmhost-2026.12.23-r1[wiringpi]
-#
-# The Raspberry Pi package carries a provider_priority so it still wins any
-# choice apk makes unaided; board images install the port by name first, which
-# means there is no choice left to make.
+# WiringNP is the FriendlyARM fork and carries the NanoPi Neo's own pin map,
+# which is why wiringOP cannot stand in for it: MMDVM-Display drives an HD44780
+# through pinMode and digitalWrite on wiringPi pin numbers, and the Neo's 24-pin
+# header maps those to different SoC pins.
 source=""
-# No upstream test suite, but check() below asserts the soname, which is the
-# one thing this package exists to get right - so it must actually run.
+# No upstream test suite, but check() below asserts the soname and the version,
+# which are the two things this package has to get right - so it must run.
+#
 # The source is vendored at WiringPi/nanopi in this repository rather than
 # cloned. WiringNP has had no upstream commit since April 2021, and it needs
 # four local fixes before it builds and works on a mainline kernel at all, so
@@ -39,43 +34,21 @@ source=""
 # the build directory, because the container is never given the checkout.
 _vendored_src="WiringPi/nanopi"
 
-# See wiringpi-orangepi for the reasoning behind the forced soname, the absence
-# and why there is no -dev subpackage. The same applies
-# here; only the fork and the board differ.
+# This package publishes WiringNP's own version, 2.20, and leaves the soname
+# alone: this fork hardcodes an unversioned "-Wl,-soname,libwiringPi.so" in its
+# Makefile, which is exactly what is wanted, so there is nothing to set.
 #
-# WiringNP is the FriendlyARM fork and carries the NanoPi Neo's own pin map, which
-# is why wiringOP cannot stand in for it: MMDVM-Display drives an HD44780 through
-# pinMode and digitalWrite on wiringPi pin numbers, and the Neo's 24-pin header
-# maps differently from the Orange Pi Zero's 26-pin one.
+# It used to rewrite that soname to libwiringPi.so.3.20 and force
+# DYN_VERS_MAJ/MIN to 3.20 on top, because MMDVM-Display was linked against
+# upstream WiringPi's soname and nothing else could satisfy it. The unversioned
+# soname removes the need: every consumer records "so:libwiringPi.so" and any
+# wiringPi satisfies it, so each fork is free to report the truth about itself.
 #
-# Upstream has been untouched since April 2021 and needs two fixes to build and
-# package correctly on a current toolchain. Both are applied in prepare() rather
-# than carried as patch files, because each is a single line and a patch file
-# would be more fragile against upstream reformatting than a targeted edit.
-# The soname is NOT hardcoded. MMDVM-Display is linked against whatever soname
-# the wiringpi package produced, and that follows upstream WiringPi's VERSION
-# file - the same file this repository's build reads to set wiringpi's pkgver.
-# Pinning a literal here would keep working until upstream bumped, and then every
-# board would stop resolving so:libwiringPi.so.<new> while the Raspberry Pi
-# carried on fine. It is read from upstream in prepare() and cached in $srcdir,
-# because package() runs under fakeroot and cannot inherit a shell variable.
-_wiringpi_upstream="https://github.com/WiringPi/WiringPi.git"
-# The version is an ABI label shared with the wiringpi package, not a claim
-# about this fork, so it follows upstream WiringPi. See _wiringpi_upstream.
-_version_giturl="https://github.com/WiringPi/WiringPi.git"
-_version_gitcommit="31f49ec"
+# Upstream's own numbering disagreed with itself - the Makefiles said 2.0 while
+# gpio.c said 2.20 - and the tree is harmonised to the higher of the two.
 
 prepare() {
-	rm -rf "$srcdir/nanopi" "$srcdir/wiringpi-upstream"
-
-	# Authoritative soname, straight from upstream WiringPi.
-	git clone --depth 1 "$_wiringpi_upstream" "$srcdir/wiringpi-upstream"
-	tr -d "[:space:]" < "$srcdir/wiringpi-upstream/VERSION" > "$srcdir/.soname"
-	_soname=$(cat "$srcdir/.soname")
-	case "$_soname" in
-		[0-9]*.[0-9]*) msg "wiringPi soname from upstream: $_soname" ;;
-		*) error "upstream VERSION is not a version: '$_soname'"; return 1 ;;
-	esac
+	rm -rf "$srcdir/nanopi"
 
 	# The vendored tree already carries every source fix this package used to
 	# apply here. The workflow copies it beside the APKBUILD; a local abuild run
@@ -113,27 +86,33 @@ prepare() {
 		return 1
 	}
 
-	# Everything below is generated here, not baked in: it depends on the soname
-	# read from upstream WiringPi above, so freezing it into the vendored tree
-	# would stop it tracking whatever the wiringpi package produced.
-	#
-	# The soname is hardcoded in the link lines here, unlike wiringOP which
-	# takes WIRINGPI_SONAME_SUFFIX, so it has to be rewritten in the Makefiles.
-	sed -i "s/-Wl,-soname,libwiringPi\.so /-Wl,-soname,libwiringPi.so.$_soname /" \
-		wiringPi/Makefile
-	sed -i "s/-Wl,-soname,libwiringPiDev\.so /-Wl,-soname,libwiringPiDev.so.$_soname /" \
-		devLib/Makefile
-	grep -q "soname,libwiringPi.so.$_soname" wiringPi/Makefile || {
-		error "the core soname rewrite did not apply"
+	# The tree is the single source of the version. This fork has no VERSION
+	# file: the library version is assembled from DYN_VERS_MAJ and DYN_VERS_MIN,
+	# and gpio.c carries its own copy, so both are checked. Upstream shipped
+	# them disagreeing; see WiringPi/README.md.
+	local _maj _min
+	_maj=$(sed -n 's/^DYN_VERS_MAJ=//p' wiringPi/Makefile)
+	_min=$(sed -n 's/^DYN_VERS_MIN=//p' wiringPi/Makefile)
+	[ "$_maj.$_min" = "$pkgver" ] || {
+		error "wiringPi/Makefile builds $_maj.$_min but pkgver is $pkgver"
+		return 1
+	}
+	_maj=$(sed -n 's/^DYN_VERS_MAJ=//p' devLib/Makefile)
+	_min=$(sed -n 's/^DYN_VERS_MIN=//p' devLib/Makefile)
+	[ "$_maj.$_min" = "$pkgver" ] || {
+		error "devLib/Makefile builds $_maj.$_min but pkgver is $pkgver"
+		return 1
+	}
+	grep -q "define[[:space:]]*VERSION[[:space:]]*\"$pkgver\"" gpio/gpio.c || {
+		error "gpio/gpio.c does not report $pkgver"
 		return 1
 	}
 
-	# "gpio -v" must agree with the soname. This fork hardcodes the version as a
-	# #define in gpio.c rather than a version.h, and it says 2.20 regardless of
-	# the DYN_VERS_* make variables, so it is set here.
-	sed -i 's|^#define\tVERSION\t*".*"|#define\tVERSION\t\t\t"'"$_soname"'"|' gpio/gpio.c
-	grep -q "define.*VERSION.*\"$_soname\"" gpio/gpio.c || {
-		error "the gpio VERSION patch did not apply"
+	# The unversioned soname this package depends on is upstream's own. If a
+	# refreshed tree ever versions it, the check() assertion would catch it, but
+	# say so here where the cause is obvious.
+	grep -q -- "-Wl,-soname,libwiringPi\.so " wiringPi/Makefile || {
+		error "wiringPi/Makefile no longer sets an unversioned soname"
 		return 1
 	}
 
@@ -142,46 +121,48 @@ prepare() {
 }
 
 build() {
-	local _soname=$(cat "$srcdir/.soname")
-	# VERSION is assembled from DYN_VERS_MAJ and DYN_VERS_MIN in this fork.
+	# DYN_VERS_MAJ/MIN are deliberately NOT overridden: the Makefile's own
+	# values name the file libwiringPi.so.2.20, and the soname it sets is
+	# already unversioned.
 	cd "$srcdir/nanopi/wiringPi"
 	make clean || true
 	make \
 		CFLAGS="$CFLAGS -fcommon -fPIC -I." \
 		LDFLAGS="$LDFLAGS" \
-		DYN_VERS_MAJ=3 DYN_VERS_MIN=20 \
 		-j $(nproc)
-	ln -sf libwiringPi.so."$_soname" libwiringPi.so
+	ln -sf libwiringPi.so."$pkgver" libwiringPi.so
 
 	cd "$srcdir/nanopi/devLib"
 	make clean || true
 	make \
 		CFLAGS="$CFLAGS -fcommon -fPIC -I. -I../wiringPi" \
 		LDFLAGS="$LDFLAGS -L../wiringPi" \
-		DYN_VERS_MAJ=3 DYN_VERS_MIN=20 \
 		-j $(nproc)
-	ln -sf libwiringPiDev.so."$_soname" libwiringPiDev.so
+	ln -sf libwiringPiDev.so."$pkgver" libwiringPiDev.so
 
 	cd "$srcdir/nanopi/gpio"
 	make clean || true
 	make \
 		CFLAGS="$CFLAGS -fcommon -I../wiringPi -I../devLib" \
 		LDFLAGS="$LDFLAGS -L../wiringPi -L../devLib" \
-		DYN_VERS_MAJ=3 DYN_VERS_MIN=20 \
 		-j $(nproc)
 }
 
 check() {
-	local _soname=$(cat "$srcdir/.soname")
 	cd "$srcdir/nanopi"
+
+	# The soname decides whether every consumer in the repository can resolve
+	# against this package, so prove it is unversioned rather than trusting the
+	# Makefile to have been left alone. A versioned soname here is the exact
+	# fault this package was rebuilt to remove.
 	local got
-	got=$(readelf -d wiringPi/libwiringPi.so."$_soname" | sed -n 's/.*SONAME.*\[\(.*\)\].*/\1/p')
-	[ "$got" = "libwiringPi.so.$_soname" ] || { error "core soname is '$got'"; return 1; }
-	got=$(readelf -d devLib/libwiringPiDev.so."$_soname" | sed -n 's/.*SONAME.*\[\(.*\)\].*/\1/p')
-	[ "$got" = "libwiringPiDev.so.$_soname" ] || { error "devLib soname is '$got'"; return 1; }
+	got=$(readelf -d wiringPi/libwiringPi.so."$pkgver" | sed -n 's/.*SONAME.*\[\(.*\)\].*/\1/p')
+	[ "$got" = "libwiringPi.so" ] || { error "core soname is '$got', expected libwiringPi.so"; return 1; }
+	got=$(readelf -d devLib/libwiringPiDev.so."$pkgver" | sed -n 's/.*SONAME.*\[\(.*\)\].*/\1/p')
+	[ "$got" = "libwiringPiDev.so" ] || { error "devLib soname is '$got', expected libwiringPiDev.so"; return 1; }
 
 	# The gpio utility is the on-board debugging tool, so prove it was built and
-	# links against the renamed library rather than assuming the make succeeded.
+	# reports this fork's own version rather than assuming the make succeeded.
 	[ -x gpio/gpio ] || { error "the gpio utility was not built"; return 1; }
 	# The libraries are not installed yet, so the loader cannot find them by
 	# soname - point it at the build tree. Safe to execute in a build container
@@ -190,12 +171,12 @@ check() {
 	# reads /proc/device-tree/model and exits on anything that is not an Odroid).
 	local lp="$srcdir/nanopi/wiringPi:$srcdir/nanopi/devLib"
 	LD_LIBRARY_PATH="$lp" ./gpio/gpio -v 2>/dev/null \
-		| grep -q "gpio version: $_soname" || {
-		error "gpio -v does not report $_soname: $(LD_LIBRARY_PATH="$lp" ./gpio/gpio -v 2>&1 | head -1)"
+		| grep -q "gpio version: $pkgver" || {
+		error "gpio -v does not report $pkgver: $(LD_LIBRARY_PATH="$lp" ./gpio/gpio -v 2>&1 | head -1)"
 		return 1
 	}
-	readelf -d gpio/gpio | grep -q "libwiringPi.so.$_soname" || {
-		error "gpio does not link libwiringPi.so.$_soname"
+	readelf -d gpio/gpio | grep -q "libwiringPi.so" || {
+		error "gpio does not link libwiringPi.so"
 		return 1
 	}
 
@@ -209,16 +190,23 @@ check() {
 }
 
 package() {
-	local _soname=$(cat "$srcdir/.soname")
 	cd "$srcdir/nanopi"
 
-	install -Dm755 wiringPi/libwiringPi.so."$_soname" \
-		"$pkgdir"/usr/lib/libwiringPi.so."$_soname"
-	ln -sf libwiringPi.so."$_soname" "$pkgdir"/usr/lib/libwiringPi.so
+	# The library is installed under its SONAME, libwiringPi.so, as a real file,
+	# with the version carried by a symlink beside it. That direction matters:
+	# abuild's default_dev moves usr/lib/*.so into the -dev subpackage, but only
+	# when it is a SYMLINK ("[ -L \"$i\" ] && amove"). With an unversioned
+	# soname, libwiringPi.so is what the loader resolves at runtime, not a
+	# link-time convenience, so shipping it as a symlink would hand the main
+	# package's own soname to -dev and leave anything linked against it unable
+	# to start unless -dev happened to be installed too.
+	install -Dm755 wiringPi/libwiringPi.so."$pkgver" \
+		"$pkgdir"/usr/lib/libwiringPi.so
+	ln -sf libwiringPi.so "$pkgdir"/usr/lib/libwiringPi.so."$pkgver"
 
-	install -Dm755 devLib/libwiringPiDev.so."$_soname" \
-		"$pkgdir"/usr/lib/libwiringPiDev.so."$_soname"
-	ln -sf libwiringPiDev.so."$_soname" "$pkgdir"/usr/lib/libwiringPiDev.so
+	install -Dm755 devLib/libwiringPiDev.so."$pkgver" \
+		"$pkgdir"/usr/lib/libwiringPiDev.so
+	ln -sf libwiringPiDev.so "$pkgdir"/usr/lib/libwiringPiDev.so."$pkgver"
 
 	# The gpio utility: needed for checking pin state and modes on the board.
 	install -Dm755 gpio/gpio "$pkgdir"/usr/bin/gpio

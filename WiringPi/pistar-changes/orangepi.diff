@@ -120,6 +120,15 @@ diff -ruN '--exclude=.git' /tmp/claude-1000/s/754066472740/scratchpad/forks/op/g
  
    if ((c = findExecutable (I2CDETECT)) == NULL)
    {
+diff -ruN '--exclude=.git' /tmp/claude-1000/s/754066472740/scratchpad/forks/op/version.h WiringPi/orangepi/version.h
+--- /tmp/claude-1000/s/754066472740/scratchpad/forks/op/version.h	2026-12-30 11:33:38.282231184 +0000
++++ WiringPi/orangepi/version.h	2026-12-30 13:07:12.933174087 +0000
+@@ -1,3 +1,3 @@
+-#define VERSION "2.46"
++#define VERSION "2.58"
+ #define VERSION_MAJOR 2
+-#define VERSION_MINOR 46
++#define VERSION_MINOR 58
 diff -ruN '--exclude=.git' /tmp/claude-1000/s/754066472740/scratchpad/forks/op/wiringPi/oled.c WiringPi/orangepi/wiringPi/oled.c
 --- /tmp/claude-1000/s/754066472740/scratchpad/forks/op/wiringPi/oled.c	2026-12-30 11:33:38.283000000 +0000
 +++ WiringPi/orangepi/wiringPi/oled.c	2026-12-30 12:55:29.557878877 +0000
