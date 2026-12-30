@@ -314,6 +314,15 @@ static void doI2Cdetect (int argc, char *argv [])
   char command [128] ;
   struct stat statBuf ;
 
+  /* The default bus is board-specific. piBoardRev's generic answer here is 1,
+   * but the branch below - the one every Allwinner NanoPi runs - always scanned
+   * 0, and 0 is where an H3 board's header I2C is. Keep that default, or asking
+   * for nothing in particular scans the wrong bus; on a Neo i2c-1 exists but
+   * does not answer, so it would sit through 112 timeouts and find nothing. An
+   * explicit port below still overrides it. */
+  if (BPRVER == piBoardRev ())
+    port = 0 ;
+
   /* Resolve the bus BEFORE the branch below. piBoardRev returns BPRVER for
    * every Allwinner NanoPi bar the A64, so that branch - not the else - is
    * what an H3 board such as the Neo actually runs, and it used to scan a

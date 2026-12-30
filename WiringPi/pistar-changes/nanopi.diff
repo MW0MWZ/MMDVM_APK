@@ -23,7 +23,7 @@ diff -ruN '--exclude=.git' /tmp/claude-1000/s/754066472740/scratchpad/forks/np/.
 \ No newline at end of file
 diff -ruN '--exclude=.git' /tmp/claude-1000/s/754066472740/scratchpad/forks/np/gpio/gpio.c WiringPi/nanopi/gpio/gpio.c
 --- /tmp/claude-1000/s/754066472740/scratchpad/forks/np/gpio/gpio.c	2026-12-30 12:18:32.805000000 +0000
-+++ WiringPi/nanopi/gpio/gpio.c	2026-12-30 16:30:21.805749163 +0000
++++ WiringPi/nanopi/gpio/gpio.c	2026-12-30 16:53:20.256853696 +0000
 @@ -73,7 +73,7 @@
  	      "       gpio pwmr <range> \n"
  	      "       gpio pwmc <divider> \n"
@@ -33,7 +33,7 @@ diff -ruN '--exclude=.git' /tmp/claude-1000/s/754066472740/scratchpad/forks/np/g
  	      "       gpio usbp high/low\n"    
  //	      "       gpio gbr <channel>\n"                     /*remove for BananaPro by LeMaker team*/
  //	      "       gpio gbw <channel> <value>" ;	// No trailing newline needed here.      /*remove for BananaPro by LeMaker team*/
-@@ -300,12 +300,79 @@
+@@ -300,12 +300,88 @@
   *********************************************************************************
   */
  
@@ -51,6 +51,15 @@ diff -ruN '--exclude=.git' /tmp/claude-1000/s/754066472740/scratchpad/forks/np/g
    char command [128] ;
    struct stat statBuf ;
  
++  /* The default bus is board-specific. piBoardRev's generic answer here is 1,
++   * but the branch below - the one every Allwinner NanoPi runs - always scanned
++   * 0, and 0 is where an H3 board's header I2C is. Keep that default, or asking
++   * for nothing in particular scans the wrong bus; on a Neo i2c-1 exists but
++   * does not answer, so it would sit through 112 timeouts and find nothing. An
++   * explicit port below still overrides it. */
++  if (BPRVER == piBoardRev ())
++    port = 0 ;
++
 +  /* Resolve the bus BEFORE the branch below. piBoardRev returns BPRVER for
 +   * every Allwinner NanoPi bar the A64, so that branch - not the else - is
 +   * what an H3 board such as the Neo actually runs, and it used to scan a
@@ -113,7 +122,7 @@ diff -ruN '--exclude=.git' /tmp/claude-1000/s/754066472740/scratchpad/forks/np/g
  	/*add for BananaPro by LeMaker team*/
  	if(BPRVER == piBoardRev())   
  	{
-@@ -324,12 +391,13 @@
+@@ -324,12 +400,13 @@
  
  		sprintf (command, "%s -y %d", I2CDETECT, 2) ;
  #endif
