@@ -3,7 +3,6 @@
 pkgname=wiringpi-odroid
 pkgver=3.9
 pkgrel=0
-_gitcommit="df44ee6"
 pkgdesc="Hardkernel wiringPi for the Odroid XU3/XU4/HC1/HC2, built with the wiringPi 3.20 soname"
 url="https://github.com/hardkernel/wiringPi"
 arch="armhf"
@@ -39,7 +38,13 @@ provides="wiringpi"
 source=""
 # No upstream test suite, but check() below asserts the soname, which is the
 # one thing this package exists to get right - so it must actually run.
-giturl="https://github.com/hardkernel/wiringPi.git"
+# The source is vendored at WiringPi/odroid in this repository rather than
+# cloned, so the package no longer depends on a third-party account staying up
+# or on upstream not moving under a patch. The tree there is upstream df44ee6
+# with the i2cdetect fix already applied - see WiringPi/README.md and
+# WiringPi/pistar-changes/odroid.diff. The build workflow copies it into the
+# build directory, because the container is never given the checkout.
+_vendored_src="WiringPi/odroid"
 
 # See wiringpi-orangepi for the reasoning behind the forced soname, the absence
 # and why there is no -dev subpackage.
@@ -83,7 +88,7 @@ _version_giturl="https://github.com/WiringPi/WiringPi.git"
 _version_gitcommit="31f49ec"
 
 prepare() {
-	rm -rf "$srcdir/wiringPi" "$srcdir/wiringpi-upstream"
+	rm -rf "$srcdir/odroid" "$srcdir/wiringpi-upstream"
 
 	# Authoritative soname, straight from upstream WiringPi.
 	git clone --depth 1 "$_wiringpi_upstream" "$srcdir/wiringpi-upstream"
@@ -94,36 +99,40 @@ prepare() {
 		*) error "upstream VERSION is not a version: '$_soname'"; return 1 ;;
 	esac
 
-
-	msg "Cloning Hardkernel wiringPi from $giturl"
-	git clone "$giturl" "$srcdir/wiringPi"
-	cd "$srcdir/wiringPi"
-	# Pin the tree. _gitcommit was being written by the build pipeline and then
-	# never used, so the package silently tracked whatever master happened to
-	# be - which also means a patch could not be relied on to apply. Checking
-	# it out makes the build reproducible and the patch below meaningful.
-	git checkout -q "$_gitcommit" || {
-		error "could not check out $_gitcommit"
+	# The vendored tree already carries the i2cdetect fix this package used to
+	# apply here. The workflow copies it beside the APKBUILD; a local abuild run
+	# in the package directory finds it in the checkout instead.
+	local _tree="" _c
+	for _c in "$startdir/odroid" "$startdir/../../../$_vendored_src"; do
+		if [ -d "$_c" ]; then _tree="$_c"; break; fi
+	done
+	[ -n "$_tree" ] || {
+		error "vendored source not found - expected $_vendored_src"
 		return 1
 	}
-	msg "Hardkernel wiringPi git version: $(git describe --tags --always)"
+	msg "Using vendored Hardkernel wiringPi from $_tree"
+	cp -a "$_tree" "$srcdir/odroid"
+	cd "$srcdir/odroid"
 
-	# gpio i2cdetect ignored the port it was given and took the bus from a
-	# per-model table written for Hardkernel's kernels. On a mainline kernel
-	# the XU4 has no /dev/i2c-0, which is what that table yields, so no bus on
-	# the board could be scanned at all. See the patch header.
-	patch -p1 -i "$startdir/0001-gpio-i2cdetect-honour-the-port-argument.patch" || {
-		error "the i2cdetect port patch did not apply - has gpio.c changed upstream?"
+	# Assert the fix is in the tree. It is no longer applied here, so a tree
+	# swapped for a pristine upstream clone has to fail now rather than ship a
+	# gpio that cannot scan any bus the XU4 actually has.
+	grep -q "is not a port number" gpio/gpio.c || {
+		error "vendored source lacks the i2cdetect port fix - see WiringPi/README.md"
 		return 1
 	}
 
 	[ -f wiringPi/odroidxu3.c ] || {
-		error "odroidxu3.c is gone from upstream - the XU3/XU4 board support this package exists for"
+		error "odroidxu3.c is missing - the XU3/XU4 board support this package exists for"
 		return 1
 	}
 
+	# Still generated here, not baked in: the soname is read from upstream
+	# WiringPi at build time so it tracks whatever the wiringpi package used,
+	# and freezing it into the vendored tree would defeat that.
+	#
 	# "gpio -v" must agree with the soname, and wiringPiVersion() returns
-	# VERSION_MAJOR/VERSION_MINOR from this same header, so one patch covers
+	# VERSION_MAJOR/VERSION_MINOR from this same header, so one file covers
 	# both paths gpio.c can print from. Note VERSION_MINOR is a STRING in this
 	# fork - gpio.c prints it with %s, not %d - so the quotes are required.
 	cat > version.h <<-EOF
@@ -144,7 +153,7 @@ prepare() {
 
 build() {
 	local _soname=$(cat "$srcdir/.soname")
-	cd "$srcdir/wiringPi"
+	cd "$srcdir/odroid"
 
 	./autogen.sh
 	CONFIG_SHELL=/bin/bash bash ./configure \
@@ -188,7 +197,7 @@ build() {
 
 check() {
 	local _soname=$(cat "$srcdir/.soname")
-	cd "$srcdir/wiringPi"
+	cd "$srcdir/odroid"
 	local got
 	got=$(readelf -d wiringPi/.libs/libwiringPi.so.2.0.0 | sed -n 's/.*SONAME.*\[\(.*\)\].*/\1/p')
 	[ "$got" = "libwiringPi.so.$_soname" ] || { error "core soname is '$got'"; return 1; }
@@ -229,7 +238,7 @@ check() {
 
 package() {
 	local _soname=$(cat "$srcdir/.soname")
-	cd "$srcdir/wiringPi"
+	cd "$srcdir/odroid"
 
 	install -Dm755 wiringPi/.libs/libwiringPi.so.2.0.0 \
 		"$pkgdir"/usr/lib/libwiringPi.so."$_soname"

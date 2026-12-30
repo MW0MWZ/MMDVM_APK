@@ -3,7 +3,6 @@
 pkgname=wiringpi-nanopi
 pkgver=2.46
 pkgrel=0
-_gitcommit="3e6817c"
 pkgdesc="WiringNP GPIO library for the NanoPi Neo, built with the wiringPi 3.20 soname"
 url="https://github.com/friendlyarm/WiringNP"
 arch="armhf"
@@ -31,7 +30,14 @@ provides="wiringpi"
 source=""
 # No upstream test suite, but check() below asserts the soname, which is the
 # one thing this package exists to get right - so it must actually run.
-giturl="https://github.com/friendlyarm/WiringNP.git"
+# The source is vendored at WiringPi/nanopi in this repository rather than
+# cloned. WiringNP has had no upstream commit since April 2021, and it needs
+# four local fixes before it builds and works on a mainline kernel at all, so
+# depending on a third-party account staying up bought nothing. The tree there
+# is upstream 3e6817c with those fixes already applied - see WiringPi/README.md
+# and WiringPi/pistar-changes/nanopi.diff. The build workflow copies it into
+# the build directory, because the container is never given the checkout.
+_vendored_src="WiringPi/nanopi"
 
 # See wiringpi-orangepi for the reasoning behind the forced soname, the absence
 # and why there is no -dev subpackage. The same applies
@@ -60,7 +66,7 @@ _version_giturl="https://github.com/WiringPi/WiringPi.git"
 _version_gitcommit="31f49ec"
 
 prepare() {
-	rm -rf "$srcdir/WiringNP" "$srcdir/wiringpi-upstream"
+	rm -rf "$srcdir/nanopi" "$srcdir/wiringpi-upstream"
 
 	# Authoritative soname, straight from upstream WiringPi.
 	git clone --depth 1 "$_wiringpi_upstream" "$srcdir/wiringpi-upstream"
@@ -71,27 +77,46 @@ prepare() {
 		*) error "upstream VERSION is not a version: '$_soname'"; return 1 ;;
 	esac
 
+	# The vendored tree already carries every source fix this package used to
+	# apply here. The workflow copies it beside the APKBUILD; a local abuild run
+	# in the package directory finds it in the checkout instead.
+	local _tree="" _c
+	for _c in "$startdir/nanopi" "$startdir/../../../$_vendored_src"; do
+		if [ -d "$_c" ]; then _tree="$_c"; break; fi
+	done
+	[ -n "$_tree" ] || {
+		error "vendored source not found - expected $_vendored_src"
+		return 1
+	}
+	msg "Using vendored WiringNP from $_tree"
+	cp -a "$_tree" "$srcdir/nanopi"
+	cd "$srcdir/nanopi"
 
-	msg "Cloning WiringNP from $giturl"
-	git clone "$giturl" "$srcdir/WiringNP"
-	cd "$srcdir/WiringNP"
-	msg "WiringNP git version: $(git describe --tags --always)"
-
-	# waitForInterrupt() is declared int but returns with no value on its
-	# "call wiringPiSetup first" path. GCC 14 made -Wreturn-mismatch an error,
-	# so this no longer compiles; it was always a bug, since callers check the
-	# return and that path yielded whatever was in the return register.
-	# Reported as an error instead, which is what the other forks do.
-	local n
-	n=$(grep -c '^\s*return;' wiringPi/wiringPi.c)
-	msg "WiringNP: $n bare returns present; patching the one in waitForInterrupt"
-	sed -i '/^int waitForInterrupt/,/^}/ s/^\(\s*\)return;/\1return -1;/' \
-		wiringPi/wiringPi.c
-	grep -q 'return -1;' wiringPi/wiringPi.c || {
-		error "the waitForInterrupt patch did not apply"
+	# Assert the fixes are in the tree. They are no longer applied here, so a
+	# tree swapped for a pristine upstream clone has to fail now rather than
+	# fail to compile later, or build a library that reports "Is not NanoPi
+	# based board" for every call.
+	grep -q "is not a port number" gpio/gpio.c || {
+		error "vendored source lacks the i2cdetect port fix - see WiringPi/README.md"
+		return 1
+	}
+	grep -q "digitalReadSilence" wiringPi/wiringPi.h || {
+		error "vendored source lacks the wiringPi.h prototypes - gpio will not link"
+		return 1
+	}
+	grep -q "getAllwinnerBoardIDFromDT" wiringPi/boardtype_friendlyelec.c || {
+		error "vendored source lacks the device tree board ID fallback"
+		return 1
+	}
+	awk '/^int waitForInterrupt/,/^}/' wiringPi/wiringPi.c | grep -q "return -1;" || {
+		error "vendored source lacks the waitForInterrupt return fix - will not compile"
 		return 1
 	}
 
+	# Everything below is generated here, not baked in: it depends on the soname
+	# read from upstream WiringPi above, so freezing it into the vendored tree
+	# would stop it tracking whatever the wiringpi package produced.
+	#
 	# The soname is hardcoded in the link lines here, unlike wiringOP which
 	# takes WIRINGPI_SONAME_SUFFIX, so it has to be rewritten in the Makefiles.
 	sed -i "s/-Wl,-soname,libwiringPi\.so /-Wl,-soname,libwiringPi.so.$_soname /" \
@@ -100,125 +125,6 @@ prepare() {
 		devLib/Makefile
 	grep -q "soname,libwiringPi.so.$_soname" wiringPi/Makefile || {
 		error "the core soname rewrite did not apply"
-		return 1
-	}
-
-	# gpio/readall.c calls getAltSilence() and digitalReadSilence(). Both are
-	# defined and exported in wiringPi.c (they are the quiet variants of getAlt
-	# and digitalRead, without the diagnostic printf) but upstream never
-	# declared them in wiringPi.h. Older compilers accepted the implicit
-	# declaration and linked fine; GCC 14 makes it an error, so the gpio utility
-	# stopped building. The functions are right there - they only need
-	# prototypes, declared next to the pair they shadow.
-	sed -i 's|^extern int  digitalRead         (int pin) ;|&\nextern int  digitalReadSilence  (int pin) ;|' \
-		wiringPi/wiringPi.h
-	sed -i 's|^extern int  getAlt              (int pin) ;|&\nextern int  getAltSilence       (int pin) ;|' \
-		wiringPi/wiringPi.h
-	grep -q "digitalReadSilence" wiringPi/wiringPi.h && \
-	grep -q "getAltSilence" wiringPi/wiringPi.h || {
-		error "the wiringPi.h prototype patch did not apply"
-		return 1
-	}
-
-	# Board detection. getBoardType() identifies an H3 in two steps: the
-	# Hardware line in /proc/cpuinfo, which mainline reports as "Allwinner sun8i
-	# Family" and the table matches once whitespace is stripped, and then a board
-	# ID read from /sys/class/sunxi_info/sys_info. That file is a FriendlyARM BSP
-	# artefact, created by the legacy sunxi_info driver, and mainline carries no
-	# such driver - so on Alpine's kernel the open fails, getBoardType() returns
-	# -1, and every entry point reports "Is not NanoPi based board".
-	#
-	# The board ID is a fixed property of the board, so it is derived from the
-	# device tree when the BSP file is absent. A BSP kernel still takes the
-	# sysfs path, so behaviour there is unchanged. This is a whole function
-	# rather than a one-line edit, hence the heredoc; it is still carried here
-	# rather than as a patch file, because upstream has not moved since April
-	# 2021 and a patch would only add offset fragility.
-	cat > "$srcdir/dtfallback.c" <<'DTFB'
-/* Mainline has no /sys/class/sunxi_info/sys_info - that file is a FriendlyARM
- * BSP artefact, provided by the legacy sunxi_info driver. The board ID it
- * carries is a fixed property of the board, so on a mainline kernel it is
- * derived from the device tree instead. The "compatible" list is used rather
- * than "model", because it is a stable machine-readable identifier while the
- * model string is free text.
- *
- * Tokens are compared whole, not by prefix: "friendlyarm,nanopi-neo" is a
- * prefix of "friendlyarm,nanopi-neo-air", and a prefix match would report a
- * plain NEO on an NEO Air and hand back the wrong pin map. */
-#ifndef DT_COMPATIBLE_PATH
-#define DT_COMPATIBLE_PATH "/proc/device-tree/compatible"
-#endif
-static int getAllwinnerBoardIDFromDT(char* boardId, int boardIdMaxLen)
-{
-    static const struct { const char* compat; const char* id; } dtIds[] = {
-        { "friendlyarm,nanopi-neo",      "1(0)" },
-        { "friendlyarm,nanopi-neo-air",  "2(0)" },
-        { "friendlyarm,nanopi-neo-core", "5(0)" },
-    };
-    char buf[1024];
-    size_t n, pos;
-    unsigned i;
-    FILE* f;
-
-    if (!(f = fopen(DT_COMPATIBLE_PATH, "r")))
-        return -1;
-    n = fread(buf, 1, sizeof(buf) - 1, f);
-    fclose(f);
-    if (n == 0)
-        return -1;
-    buf[n] = 0x00;
-
-    /* NUL-separated list of strings. */
-    for (pos = 0; pos < n; pos += strlen(&buf[pos]) + 1) {
-        for (i = 0; i < sizeof(dtIds) / sizeof(dtIds[0]); i++) {
-            if (strcasecmp(&buf[pos], dtIds[i].compat) == 0) {
-                memset(boardId, 0, boardIdMaxLen);
-                strncpy(boardId, dtIds[i].id, boardIdMaxLen - 1);
-                return 0;
-            }
-        }
-    }
-    return -1;
-}
-DTFB
-	awk -v f="$srcdir/dtfallback.c" '
-		/^static int getAllwinnerBoardID\(/ && !ins {
-			while ((getline l < f) > 0) print l
-			print ""
-			ins = 1
-		}
-		{ print }
-	' wiringPi/boardtype_friendlyelec.c > wiringPi/.bt.new
-	mv wiringPi/.bt.new wiringPi/boardtype_friendlyelec.c
-	grep -q "getAllwinnerBoardIDFromDT" wiringPi/boardtype_friendlyelec.c || {
-		error "the device tree fallback was not inserted"
-		return 1
-	}
-
-	# The LOGE on that path now fires on every call on a mainline kernel, and it
-	# writes to stderr without a newline, so three calls into the library run
-	# together into one line of apparent errors in front of output that is in
-	# fact correct. The open failing is the normal case here, not a fault, so
-	# the message goes; the same range scoping as below keeps the function's
-	# other diagnostics intact.
-	sed -i '/fopen("\/sys\/class\/sunxi_info\/sys_info", "r")/,/^    }/ \
-		{ /LOGE("open \/sys\/class\/sunxi_info\/sys_info failed\.");/d }' \
-		wiringPi/boardtype_friendlyelec.c
-	grep -q 'LOGE("open /sys/class/sunxi_info/sys_info failed.");' \
-		wiringPi/boardtype_friendlyelec.c && {
-		error "the sunxi_info LOGE was not removed"
-		return 1
-	}
-
-	# Scoped to the sysfs-open failure block, so the function's other -1 returns
-	# (empty file, field not found) are untouched: those mean the BSP file was
-	# there and did not have what we need, which the device tree cannot fix.
-	sed -i '/fopen("\/sys\/class\/sunxi_info\/sys_info", "r")/,/^    }/ \
-		s/return -1;/return getAllwinnerBoardIDFromDT(boardId, boardIdMaxLen);/' \
-		wiringPi/boardtype_friendlyelec.c
-	grep -q "return getAllwinnerBoardIDFromDT(boardId, boardIdMaxLen);" \
-		wiringPi/boardtype_friendlyelec.c || {
-		error "the board ID fallback was not wired into getAllwinnerBoardID"
 		return 1
 	}
 
@@ -238,7 +144,7 @@ DTFB
 build() {
 	local _soname=$(cat "$srcdir/.soname")
 	# VERSION is assembled from DYN_VERS_MAJ and DYN_VERS_MIN in this fork.
-	cd "$srcdir/WiringNP/wiringPi"
+	cd "$srcdir/nanopi/wiringPi"
 	make clean || true
 	make \
 		CFLAGS="$CFLAGS -fcommon -fPIC -I." \
@@ -247,7 +153,7 @@ build() {
 		-j $(nproc)
 	ln -sf libwiringPi.so."$_soname" libwiringPi.so
 
-	cd "$srcdir/WiringNP/devLib"
+	cd "$srcdir/nanopi/devLib"
 	make clean || true
 	make \
 		CFLAGS="$CFLAGS -fcommon -fPIC -I. -I../wiringPi" \
@@ -256,7 +162,7 @@ build() {
 		-j $(nproc)
 	ln -sf libwiringPiDev.so."$_soname" libwiringPiDev.so
 
-	cd "$srcdir/WiringNP/gpio"
+	cd "$srcdir/nanopi/gpio"
 	make clean || true
 	make \
 		CFLAGS="$CFLAGS -fcommon -I../wiringPi -I../devLib" \
@@ -267,7 +173,7 @@ build() {
 
 check() {
 	local _soname=$(cat "$srcdir/.soname")
-	cd "$srcdir/WiringNP"
+	cd "$srcdir/nanopi"
 	local got
 	got=$(readelf -d wiringPi/libwiringPi.so."$_soname" | sed -n 's/.*SONAME.*\[\(.*\)\].*/\1/p')
 	[ "$got" = "libwiringPi.so.$_soname" ] || { error "core soname is '$got'"; return 1; }
@@ -282,7 +188,7 @@ check() {
 	# on this fork: the -v path prints and exits before any wiringPiSetup, and
 	# doVersion() here does not call piBoardId (unlike the Odroid fork, which
 	# reads /proc/device-tree/model and exits on anything that is not an Odroid).
-	local lp="$srcdir/WiringNP/wiringPi:$srcdir/WiringNP/devLib"
+	local lp="$srcdir/nanopi/wiringPi:$srcdir/nanopi/devLib"
 	LD_LIBRARY_PATH="$lp" ./gpio/gpio -v 2>/dev/null \
 		| grep -q "gpio version: $_soname" || {
 		error "gpio -v does not report $_soname: $(LD_LIBRARY_PATH="$lp" ./gpio/gpio -v 2>&1 | head -1)"
@@ -292,11 +198,19 @@ check() {
 		error "gpio does not link libwiringPi.so.$_soname"
 		return 1
 	}
+
+	# The i2cdetect patch must be in the binary that ships, not merely applied
+	# to the tree. A patch that stops applying is caught in prepare(); this
+	# catches one that applies to a file the build no longer compiles in.
+	strings gpio/gpio | grep -q "is not a port number" || {
+		error "the gpio binary does not carry the i2cdetect port fix"
+		return 1
+	}
 }
 
 package() {
 	local _soname=$(cat "$srcdir/.soname")
-	cd "$srcdir/WiringNP"
+	cd "$srcdir/nanopi"
 
 	install -Dm755 wiringPi/libwiringPi.so."$_soname" \
 		"$pkgdir"/usr/lib/libwiringPi.so."$_soname"

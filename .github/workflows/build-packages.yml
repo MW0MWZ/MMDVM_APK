@@ -379,6 +379,22 @@ jobs:
                   cp "$patch" "$TEMP_DIR/"
                 fi
               done
+
+              # Vendored source. A package may carry its upstream tree in this
+              # repository instead of cloning it at build time - see WiringPi/.
+              # The container only ever sees TEMP_DIR, never the checkout, so the
+              # tree has to be copied in or prepare() cannot find it. Missing is
+              # a hard error: silently falling back to a clone would quietly undo
+              # the point of vendoring, which is that nothing is fetched.
+              VENDORED_SRC=$(grep "^_vendored_src=" "$PACKAGE_DIR/APKBUILD" | head -1 | cut -d'"' -f2)
+              if [ -n "$VENDORED_SRC" ]; then
+                if [ ! -d "$VENDORED_SRC" ]; then
+                  echo "::error::$PACKAGE declares _vendored_src=\"$VENDORED_SRC\" but that is not a directory"
+                  exit 1
+                fi
+                echo "Copying vendored source: $VENDORED_SRC"
+                cp -a "$VENDORED_SRC" "$TEMP_DIR/"
+              fi
             
               # Setup keys
               echo "$APK_PRIVATE_KEY" > "$TEMP_DIR/hamradio.rsa"

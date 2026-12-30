@@ -1,0 +1,201 @@
+diff -ruN '--exclude=.git' /tmp/claude-1000/s/754066472740/scratchpad/forks/np/.gitignore WiringPi/nanopi/.gitignore
+--- /tmp/claude-1000/s/754066472740/scratchpad/forks/np/.gitignore	2026-12-30 11:33:37.536544882 +0000
++++ WiringPi/nanopi/.gitignore	1970-01-01 00:00:00.000000000 +0000
+@@ -1,6 +0,0 @@
+-*.o
+-/gpio/gpio
+-libwiringPiDev.so.2.0
+-libwiringPi.so.2.0
+-/test/
+-nbproject
+\ No newline at end of file
+diff -ruN '--exclude=.git' /tmp/claude-1000/s/754066472740/scratchpad/forks/np/gpio/gpio.c WiringPi/nanopi/gpio/gpio.c
+--- /tmp/claude-1000/s/754066472740/scratchpad/forks/np/gpio/gpio.c	2026-12-30 12:18:32.805000000 +0000
++++ WiringPi/nanopi/gpio/gpio.c	2026-12-30 12:08:10.000000000 +0000
+@@ -73,7 +73,7 @@
+ 	      "       gpio pwmr <range> \n"
+ 	      "       gpio pwmc <divider> \n"
+ 	      "       gpio load spi/i2c\n"
+-	      "       gpio i2cd/i2cdetect\n"
++	      "       gpio i2cd/i2cdetect [port]\n"
+ 	      "       gpio usbp high/low\n"    
+ //	      "       gpio gbr <channel>\n"                     /*remove for BananaPro by LeMaker team*/
+ //	      "       gpio gbw <channel> <value>" ;	// No trailing newline needed here.      /*remove for BananaPro by LeMaker team*/
+@@ -300,6 +300,14 @@
+  *********************************************************************************
+  */
+ 
++static int i2cPortExists (int port)
++{
++  char path [32] ;
++
++  snprintf (path, sizeof (path), "/dev/i2c-%d", port) ;
++  return access (path, F_OK) == 0 ;
++}
++
+ static void doI2Cdetect (int argc, char *argv [])
+ {
+   int port = piBoardRev () == 1 ? 0 : 1 ;
+@@ -330,6 +338,65 @@
+ 	}
+ 	else
+ 	{
++		  /* An explicit port wins. The usage message offered none and argv
++		   * was never read, so the bus came solely from piBoardRev above -
++		   * and on a board where that bus does not exist, nothing could be
++		   * scanned at all whatever was asked for. */
++		  if (argc >= 3)
++		  {
++		    char *end ;
++		    long req = strtol (argv [2], &end, 10) ;
++
++		    if (end == argv [2] || *end != '\0' || req < 0 || req > 255)
++		    {
++		      fprintf (stderr, "%s: i2cdetect: '%s' is not a port number\n",
++			argv [0], argv [2]) ;
++		      return ;
++		    }
++		    port = (int)req ;
++		    if (!i2cPortExists (port))
++		    {
++		      fprintf (stderr, "%s: i2cdetect: /dev/i2c-%d does not exist\n",
++			argv [0], port) ;
++		      return ;
++		    }
++		  }
++
++		  /* piBoardRev's answer is a guess at the header bus, and a kernel is
++		   * free to enumerate the controllers differently. Rather than hand
++		   * i2cdetect a bus that cannot be opened, fall back to the lowest
++		   * one that exists. */
++		  if (!i2cPortExists (port))
++		  {
++		    int p, first = -1 ;
++
++		    for (p = 0 ; p < 16 ; ++p)
++		      if (i2cPortExists (p))
++		      {
++			first = p ;
++			break ;
++		      }
++		    if (first == -1)
++		    {
++		      fprintf (stderr, "%s: i2cdetect: no /dev/i2c-* found - "
++			"is the i2c-dev module loaded?\n", argv [0]) ;
++		      return ;
++		    }
++		    port = first ;
++
++		    /* Name the others rather than leave the impression that the one
++		     * scanned is the only bus. They are NOT scanned unasked: an
++		     * enumerated bus can be a PMIC or an HDMI DDC channel, and
++		     * probing addresses on those is what i2cdetect's own warning is
++		     * about. Name one to scan it. */
++		    fprintf (stderr, "%s: scanning /dev/i2c-%d; also present:",
++		      argv [0], port) ;
++		    for (p = 0 ; p < 16 ; ++p)
++		      if (p != port && i2cPortExists (p))
++			fprintf (stderr, " %d", p) ;
++		    fprintf (stderr, "\n") ;
++		  }
++
+ 		  if (stat (I2CDETECT, &statBuf) < 0)
+ 		  {
+ 		    fprintf (stderr, "%s: Unable to find i2cdetect command: %s\n", argv [0], strerror (errno)) ;
+diff -ruN '--exclude=.git' /tmp/claude-1000/s/754066472740/scratchpad/forks/np/wiringPi/boardtype_friendlyelec.c WiringPi/nanopi/wiringPi/boardtype_friendlyelec.c
+--- /tmp/claude-1000/s/754066472740/scratchpad/forks/np/wiringPi/boardtype_friendlyelec.c	2026-12-30 11:33:37.540832450 +0000
++++ WiringPi/nanopi/wiringPi/boardtype_friendlyelec.c	2026-12-30 12:17:52.142345160 +0000
+@@ -149,6 +149,52 @@
+ }
+ 
+ 
++/* Mainline has no /sys/class/sunxi_info/sys_info - that file is a FriendlyARM
++ * BSP artefact, provided by the legacy sunxi_info driver. The board ID it
++ * carries is a fixed property of the board, so on a mainline kernel it is
++ * derived from the device tree instead. The "compatible" list is used rather
++ * than "model", because it is a stable machine-readable identifier while the
++ * model string is free text.
++ *
++ * Tokens are compared whole, not by prefix: "friendlyarm,nanopi-neo" is a
++ * prefix of "friendlyarm,nanopi-neo-air", and a prefix match would report a
++ * plain NEO on an NEO Air and hand back the wrong pin map. */
++#ifndef DT_COMPATIBLE_PATH
++#define DT_COMPATIBLE_PATH "/proc/device-tree/compatible"
++#endif
++static int getAllwinnerBoardIDFromDT(char* boardId, int boardIdMaxLen)
++{
++    static const struct { const char* compat; const char* id; } dtIds[] = {
++        { "friendlyarm,nanopi-neo",      "1(0)" },
++        { "friendlyarm,nanopi-neo-air",  "2(0)" },
++        { "friendlyarm,nanopi-neo-core", "5(0)" },
++    };
++    char buf[1024];
++    size_t n, pos;
++    unsigned i;
++    FILE* f;
++
++    if (!(f = fopen(DT_COMPATIBLE_PATH, "r")))
++        return -1;
++    n = fread(buf, 1, sizeof(buf) - 1, f);
++    fclose(f);
++    if (n == 0)
++        return -1;
++    buf[n] = 0x00;
++
++    /* NUL-separated list of strings. */
++    for (pos = 0; pos < n; pos += strlen(&buf[pos]) + 1) {
++        for (i = 0; i < sizeof(dtIds) / sizeof(dtIds[0]); i++) {
++            if (strcasecmp(&buf[pos], dtIds[i].compat) == 0) {
++                memset(boardId, 0, boardIdMaxLen);
++                strncpy(boardId, dtIds[i].id, boardIdMaxLen - 1);
++                return 0;
++            }
++        }
++    }
++    return -1;
++}
++
+ static int getAllwinnerBoardID(char* boardId, int boardIdMaxLen )
+ {
+     unsigned long n, i, j;
+@@ -158,8 +204,7 @@
+     int ret = -1;
+ 
+     if (!(f = fopen("/sys/class/sunxi_info/sys_info", "r"))) {
+-        LOGE("open /sys/class/sunxi_info/sys_info failed.");
+-        return -1;
++        return getAllwinnerBoardIDFromDT(boardId, boardIdMaxLen);
+     }
+ 
+     while (!feof(f)) {
+diff -ruN '--exclude=.git' /tmp/claude-1000/s/754066472740/scratchpad/forks/np/wiringPi/wiringPi.c WiringPi/nanopi/wiringPi/wiringPi.c
+--- /tmp/claude-1000/s/754066472740/scratchpad/forks/np/wiringPi/wiringPi.c	2026-12-30 11:33:37.541000000 +0000
++++ WiringPi/nanopi/wiringPi/wiringPi.c	2026-12-30 12:17:07.017175125 +0000
+@@ -2473,7 +2473,7 @@
+ 
+     if (pinToGpio == 0 || physToGpio == 0) {
+         printf("please call wiringPiSetup first.\n");
+-        return;
++        return -1;
+     }
+ 
+     if (wiringPiMode == WPI_MODE_PINS) {
+diff -ruN '--exclude=.git' /tmp/claude-1000/s/754066472740/scratchpad/forks/np/wiringPi/wiringPi.h WiringPi/nanopi/wiringPi/wiringPi.h
+--- /tmp/claude-1000/s/754066472740/scratchpad/forks/np/wiringPi/wiringPi.h	2026-12-30 11:33:37.541000000 +0000
++++ WiringPi/nanopi/wiringPi/wiringPi.h	2026-12-30 12:17:07.027663732 +0000
+@@ -159,6 +159,7 @@
+ extern void pinMode             (int pin, int mode) ;
+ extern void pullUpDnControl     (int pin, int pud) ;
+ extern int  digitalRead         (int pin) ;
++extern int  digitalReadSilence  (int pin) ;
+ extern void digitalWrite        (int pin, int value) ;
+ extern void pwmWrite            (int pin, int value) ;
+ extern int  analogRead          (int pin) ;
+@@ -179,6 +180,7 @@
+ extern int  physPinToPin         (int physPin); //add by LeMaker team for Bananapi
+ extern void setPadDrive         (int group, int value) ;
+ extern int  getAlt              (int pin) ;
++extern int  getAltSilence       (int pin) ;
+ extern void pwmToneWrite        (int pin, int freq) ;
+ extern void digitalWriteByte    (int value) ;
+ extern void pwmSetMode          (int mode) ;

@@ -1,0 +1,11 @@
+debian/tmp/usr/lib/${DEB_HOST_MULTIARCH}/libwiringPi.a		usr/lib/${DEB_HOST_MULTIARCH}
+debian/tmp/usr/lib/${DEB_HOST_MULTIARCH}/libwiringPi.la		usr/lib/${DEB_HOST_MULTIARCH}
+debian/tmp/usr/lib/${DEB_HOST_MULTIARCH}/libwiringPiDev.a	usr/lib/${DEB_HOST_MULTIARCH}
+debian/tmp/usr/lib/${DEB_HOST_MULTIARCH}/libwiringPiDev.la	usr/lib/${DEB_HOST_MULTIARCH}
+
+debian/tmp/usr/include/wiringpi2/*.h				usr/include/wiringpi2/
+
+debian/tmp/usr/lib/${DEB_HOST_MULTIARCH}/pkgconfig/libwiringpi2.pc	usr/lib/${DEB_HOST_MULTIARCH}/pkgconfig/
+
+README.TXT	usr/share/doc/wiringpi
+People		usr/share/doc/wiringpi

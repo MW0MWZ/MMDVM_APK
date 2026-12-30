@@ -1,0 +1,4 @@
+debian/tmp/usr/lib/${DEB_HOST_MULTIARCH}/libwiringPi.so*	usr/lib/${DEB_HOST_MULTIARCH}
+debian/tmp/usr/lib/${DEB_HOST_MULTIARCH}/libwiringPiDev.so*	usr/lib/${DEB_HOST_MULTIARCH}
+debian/tmp/usr/bin/gpio
+debian/tmp/usr/bin/wiringPiD

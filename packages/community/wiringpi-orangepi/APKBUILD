@@ -3,7 +3,6 @@
 pkgname=wiringpi-orangepi
 pkgver=2.58
 pkgrel=0
-_gitcommit="0bb8611"
 pkgdesc="wiringOP GPIO library for the Orange Pi Zero, built with the wiringPi 3.20 soname"
 url="https://github.com/orangepi-xunlong/wiringOP"
 arch="armhf"
@@ -31,7 +30,15 @@ provides="wiringpi"
 source=""
 # No upstream test suite, but check() below asserts the soname, which is the
 # one thing this package exists to get right - so it must actually run.
-giturl="https://github.com/orangepi-xunlong/wiringOP.git"
+#
+# The source is vendored at WiringPi/orangepi in this repository rather than
+# cloned: three board forks on three third-party accounts, each needing local
+# fixes to be usable at all, is three single points of failure. The tree there
+# is upstream 0bb8611 with those fixes already applied - see
+# WiringPi/README.md and WiringPi/pistar-changes/orangepi.diff. The build
+# workflow copies it into the build directory, because the container is never
+# given the checkout.
+_vendored_src="WiringPi/orangepi"
 
 # MMDVM-Display is linked against libwiringPi.so.3.20 and libwiringPiDev.so.3.20
 # and is built once for armhf, shared with the Raspberry Pi images. wiringOP is
@@ -66,7 +73,7 @@ _version_giturl="https://github.com/WiringPi/WiringPi.git"
 _version_gitcommit="31f49ec"
 
 prepare() {
-	rm -rf "$srcdir/wiringOP" "$srcdir/wiringpi-upstream"
+	rm -rf "$srcdir/orangepi" "$srcdir/wiringpi-upstream"
 
 	# Authoritative soname, straight from upstream WiringPi.
 	git clone --depth 1 "$_wiringpi_upstream" "$srcdir/wiringpi-upstream"
@@ -77,101 +84,46 @@ prepare() {
 		*) error "upstream VERSION is not a version: '$_soname'"; return 1 ;;
 	esac
 
+	# The vendored tree already carries every source fix this package used to
+	# apply here. The workflow copies it beside the APKBUILD; a local abuild run
+	# in the package directory finds it in the checkout instead.
+	local _tree="" _c
+	for _c in "$startdir/orangepi" "$startdir/../../../$_vendored_src"; do
+		if [ -d "$_c" ]; then _tree="$_c"; break; fi
+	done
+	[ -n "$_tree" ] || {
+		error "vendored source not found - expected $_vendored_src"
+		return 1
+	}
+	msg "Using vendored wiringOP from $_tree"
+	cp -a "$_tree" "$srcdir/orangepi"
+	cd "$srcdir/orangepi"
 
-	msg "Cloning wiringOP from $giturl"
-	git clone "$giturl" "$srcdir/wiringOP"
-	cd "$srcdir/wiringOP"
-	msg "wiringOP git version: $(git describe --tags --always)"
+	# Assert the fixes are in the tree. They are no longer applied here, so a
+	# tree swapped for a pristine upstream clone has to fail now rather than
+	# build a package that misbehaves on the board: no i2cdetect port, and a
+	# library that reports "Unable to determine board revision" for everything.
+	grep -q "is not a port number" gpio/gpio.c || {
+		error "vendored source lacks the i2cdetect port fix - see WiringPi/README.md"
+		return 1
+	}
+	grep -q "openBoardReleaseFromDT" wiringPi/wiringPi.c || {
+		error "vendored source lacks the device tree board fallback"
+		return 1
+	}
 
-	# "gpio -v" must agree with the soname, and wiringPiVersion() returns
-	# VERSION_MAJOR/VERSION_MINOR from this same header, so one patch covers
-	# both paths gpio.c can print from.
+	# Still generated here, not baked in: the soname is read from upstream
+	# WiringPi at build time so it tracks whatever the wiringpi package used,
+	# and freezing it into the vendored tree would defeat that.
 	#
-	# Note upstream's own two sources disagree: VERSION says 2.58 while
-	# version.h says 2.46, so gpio -v already misreports before we touch it.
+	# "gpio -v" must agree with the soname, and wiringPiVersion() returns
+	# VERSION_MAJOR/VERSION_MINOR from this same header, so one file covers
+	# both paths gpio.c can print from.
 	cat > version.h <<-EOF
 		#define VERSION "$_soname"
 		#define VERSION_MAJOR ${_soname%%.*}
 		#define VERSION_MINOR ${_soname##*.}
 	EOF
-
-	# Board detection. piBoardId() reads a BOARD= line from /etc/orangepi-release
-	# or /etc/armbian-release, which exist on Xunlong's own image and on Armbian
-	# and nowhere else - so on Alpine it gives up before reading anything and
-	# every entry point reports "Unable to determine board revision".
-	#
-	# The BOARD= value is a fixed property of the board, so it is derived from
-	# the device tree when neither file is there, and handed back as a stream
-	# the existing parser consumes unchanged. That keeps the change to one
-	# helper and one if, which matters on a fork that has to be rebased. Either
-	# release file still wins when present, so an Armbian host is unaffected.
-	cat > "$srcdir/dtfallback.c" <<'DTFB'
-/* Alpine is neither Xunlong's image nor Armbian, so neither release file is
- * ever there and piBoardId() gives up before it reads anything. The BOARD=
- * value it wants is a fixed property of the board, so it is derived from the
- * device tree instead and handed back as a stream the existing parser reads
- * unchanged.
- *
- * Tokens are compared whole rather than by prefix, so a longer compatible
- * string that merely starts with a shorter board's cannot match it:
- * xunlong,orangepi-zero-plus2 is not an orangepi-zero and wants a different
- * pin map. strcmp rather than strcasecmp, because device tree compatible
- * strings are canonically lower case and it avoids depending on strings.h. */
-#ifndef DT_COMPATIBLE_PATH
-#define DT_COMPATIBLE_PATH "/proc/device-tree/compatible"
-#endif
-static FILE *openBoardReleaseFromDT (void)
-{
-	static const struct { const char *compat ; const char *board ; } dtBoards [] =
-	{
-		{ "xunlong,orangepi-zero", "orangepizero" },
-	} ;
-	static char line [64] ;
-	char buf [1024] ;
-	size_t n, pos ;
-	unsigned int i ;
-	FILE *f ;
-
-	if ((f = fopen (DT_COMPATIBLE_PATH, "r")) == NULL)
-		return NULL ;
-	n = fread (buf, 1, sizeof (buf) - 1, f) ;
-	fclose (f) ;
-	if (n == 0)
-		return NULL ;
-	buf [n] = 0 ;
-
-	/* NUL-separated list of strings. */
-	for (pos = 0 ; pos < n ; pos += strlen (&buf [pos]) + 1)
-		for (i = 0 ; i < sizeof (dtBoards) / sizeof (dtBoards [0]) ; ++i)
-			if (strcmp (&buf [pos], dtBoards [i].compat) == 0)
-			{
-				snprintf (line, sizeof (line), "BOARD=%s\n", dtBoards [i].board) ;
-				return fmemopen (line, strlen (line), "r") ;
-			}
-	return NULL ;
-}
-DTFB
-	awk -v f="$srcdir/dtfallback.c" '
-		/^void piBoardId \(int \* model\)/ && !ins {
-			while ((getline l < f) > 0) print l
-			print ""
-			ins = 1
-		}
-		{ print }
-	' wiringPi/wiringPi.c > wiringPi/.wp.new
-	mv wiringPi/.wp.new wiringPi/wiringPi.c
-	grep -q "openBoardReleaseFromDT" wiringPi/wiringPi.c || {
-		error "the device tree fallback was not inserted"
-		return 1
-	}
-
-	# One more rung on the existing ladder, so the release files still win.
-	sed -i 's|^\t\t\tpiGpioLayoutOops ("Unable to open /etc/orangepi-release or /etc/armbian-release.");|\t\t\tif ((cpuFd = openBoardReleaseFromDT ()) == NULL)\n\t\t\t\tpiGpioLayoutOops ("Unable to open /etc/orangepi-release or /etc/armbian-release.");|' \
-		wiringPi/wiringPi.c
-	grep -q "if ((cpuFd = openBoardReleaseFromDT ()) == NULL)" wiringPi/wiringPi.c || {
-		error "the fallback was not wired into piBoardId"
-		return 1
-	}
 
 	cd "$srcdir"
 	default_prepare || true
@@ -179,12 +131,12 @@ DTFB
 
 build() {
 	local _soname=$(cat "$srcdir/.soname")
-	cd "$srcdir/wiringOP"
+	cd "$srcdir/orangepi"
 
 	# VERSION names the output file, WIRINGPI_SONAME_SUFFIX sets the recorded
 	# soname. Both are needed: passing only VERSION gives a file called
 	# libwiringPi.so.3.20 whose soname is still plain libwiringPi.so.
-	cd "$srcdir/wiringOP/wiringPi"
+	cd "$srcdir/orangepi/wiringPi"
 	make clean || true
 	make \
 		CFLAGS="$CFLAGS -fcommon -fPIC -I." \
@@ -194,7 +146,7 @@ build() {
 		-j $(nproc)
 	ln -sf libwiringPi.so."$_soname" libwiringPi.so
 
-	cd "$srcdir/wiringOP/devLib"
+	cd "$srcdir/orangepi/devLib"
 	make clean || true
 	make \
 		CFLAGS="$CFLAGS -fcommon -fPIC -I. -I../wiringPi" \
@@ -204,7 +156,7 @@ build() {
 		-j $(nproc)
 	ln -sf libwiringPiDev.so."$_soname" libwiringPiDev.so
 
-	cd "$srcdir/wiringOP/gpio"
+	cd "$srcdir/orangepi/gpio"
 	make clean || true
 	make \
 		CFLAGS="$CFLAGS -fcommon -I../wiringPi -I../devLib" \
@@ -214,7 +166,7 @@ build() {
 
 check() {
 	local _soname=$(cat "$srcdir/.soname")
-	cd "$srcdir/wiringOP"
+	cd "$srcdir/orangepi"
 	# The soname is the whole point of this package, so prove it rather than
 	# trusting the make variables to have been honoured.
 	local got
@@ -231,7 +183,7 @@ check() {
 	# on this fork: the -v path prints and exits before any wiringPiSetup, and
 	# doVersion() here does not call piBoardId (unlike the Odroid fork, which
 	# reads /proc/device-tree/model and exits on anything that is not an Odroid).
-	local lp="$srcdir/wiringOP/wiringPi:$srcdir/wiringOP/devLib"
+	local lp="$srcdir/orangepi/wiringPi:$srcdir/orangepi/devLib"
 	LD_LIBRARY_PATH="$lp" ./gpio/gpio -v 2>/dev/null \
 		| grep -q "gpio version: $_soname" || {
 		error "gpio -v does not report $_soname: $(LD_LIBRARY_PATH="$lp" ./gpio/gpio -v 2>&1 | head -1)"
@@ -241,11 +193,19 @@ check() {
 		error "gpio does not link libwiringPi.so.$_soname"
 		return 1
 	}
+
+	# The i2cdetect patch must be in the binary that ships, not merely applied
+	# to the tree. A patch that stops applying is caught in prepare(); this
+	# catches one that applies to a file the build no longer compiles in.
+	strings gpio/gpio | grep -q "is not a port number" || {
+		error "the gpio binary does not carry the i2cdetect port fix"
+		return 1
+	}
 }
 
 package() {
 	local _soname=$(cat "$srcdir/.soname")
-	cd "$srcdir/wiringOP"
+	cd "$srcdir/orangepi"
 
 	install -Dm755 wiringPi/libwiringPi.so."$_soname" \
 		"$pkgdir"/usr/lib/libwiringPi.so."$_soname"

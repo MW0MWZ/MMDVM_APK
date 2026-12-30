@@ -1,0 +1,48 @@
+Source: odroid-wiringpi
+Section: electronics
+Priority: optional
+Maintainer: Youngsoo Shin <shinys000114@gmail.com>
+Standards-Version: 3.8.0
+Homepage: https://wiki.odroid.com
+Build-Depends: debhelper (>= 10),
+  libc6-dev,
+  libcrypt-dev,
+# libgpiod-dev,
+  pkg-config,
+  texlive-latex-base,
+  texlive-fonts-recommended
+
+Package: odroid-wiringpi
+Architecture: any
+Depends: ${misc:Depends}, libwiringpi2 (= ${binary:Version})
+Description: gpio utility for ODROID
+  The wiringPi gpio command line utility, for GPIO access on a
+  ODROID from the command line.
+
+Package: libwiringpi2
+Section: libs
+Architecture: any
+Depends: libc6,
+  libcrypt1,
+# libgpiod-dev
+Description: GPIO libraries for ODROID (runtime).
+  Runtime for the popular wiringPi library.
+
+Package: libwiringpi-dev
+Architecture: any
+Depends: ${misc:Depends},
+  libc6-dev,
+# libgpiod-dev,
+  libwiringpi2 (= ${binary:Version}),
+  odroid-wiringpi (= ${binary:Version}),
+  pkg-config
+Description: GPIO development library for ODROID
+  Development libraries to allow GPIO access on a ODROID from C
+  and C++ programs.
+
+Package: wiringpi-examples
+Architecture: any
+Depends: libwiringpi-dev, pkg-config
+Description: GPIO development library examples for ODROID
+  Development libraries to allow GPIO access on a ODROID from C
+  and C++ programs.

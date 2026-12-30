@@ -1,0 +1,187 @@
+diff -ruN '--exclude=.git' /tmp/claude-1000/s/754066472740/scratchpad/forks/op/debian/.gitignore WiringPi/orangepi/debian/.gitignore
+--- /tmp/claude-1000/s/754066472740/scratchpad/forks/op/debian/.gitignore	2026-12-30 11:33:38.277846366 +0000
++++ WiringPi/orangepi/debian/.gitignore	1970-01-01 00:00:00.000000000 +0000
+@@ -1,9 +0,0 @@
+-*.debhelper.log
+-*.substvars
+-tmp
+-wiringpi
+-libwiringpi2
+-libwiringpi-dev
+-files
+-*.postinst.debhelper
+-*.postrm.debhelper
+diff -ruN '--exclude=.git' /tmp/claude-1000/s/754066472740/scratchpad/forks/op/.gitignore WiringPi/orangepi/.gitignore
+--- /tmp/claude-1000/s/754066472740/scratchpad/forks/op/.gitignore	2026-12-30 11:33:38.277080626 +0000
++++ WiringPi/orangepi/.gitignore	1970-01-01 00:00:00.000000000 +0000
+@@ -1,11 +0,0 @@
+-*.o
+-*.so
+-lib*.so.*
+-*~
+-*.patch
+-debian-template/wiringPi
+-debian-template/wiringpi-*.deb
+-gpio/gpio
+-examples/speed
+-examples/blink
+-examples/pwm
+diff -ruN '--exclude=.git' /tmp/claude-1000/s/754066472740/scratchpad/forks/op/gpio/gpio.c WiringPi/orangepi/gpio/gpio.c
+--- /tmp/claude-1000/s/754066472740/scratchpad/forks/op/gpio/gpio.c	2026-12-30 12:18:32.809000000 +0000
++++ WiringPi/orangepi/gpio/gpio.c	2026-12-30 12:08:10.000000000 +0000
+@@ -104,7 +104,7 @@
+ 	     "       gpio pwmc <pin> <divider> \n"
+ 	//     "       gpio load spi/i2c\n"
+ 	//     "       gpio unload spi/i2c\n"
+-	      "       gpio i2cd/i2cdetect port\n"
++	      "       gpio i2cd/i2cdetect [port]\n"
+ 	      "       gpio serial port\n"
+ 	      "       gpio rbx/rbd\n"
+ 	      "       gpio wb <value>\n";
+@@ -382,19 +382,75 @@
+  *********************************************************************************
+  */
+ 
+-static void doI2Cdetect (UNU int argc, char *argv [])
++static int i2cPortExists (int port)
++{
++  char path [32] ;
++
++  snprintf (path, sizeof (path), "/dev/i2c-%d", port) ;
++  return access (path, F_OK) == 0 ;
++}
++
++static void doI2Cdetect (int argc, char *argv [])
+ {
+ //  int port = piGpioLayout () == 1 ? 0 : 1 ;
+   int port = 0;
+   char *c, *command ;
+ 
+-  if (argc != 3)
++  /* An explicit port wins, but one is no longer demanded. Requiring it made
++   * the same command behave differently from board to board - the Odroid and
++   * the Raspberry Pi both default when none is given - and atoi meant
++   * "gpio i2cdetect banana" quietly scanned bus 0 instead of saying so. */
++  if (argc >= 3)
+   {
+-    fprintf (stderr, "Usage: %s i2cd/i2cdetect port\n", argv [0]) ;
+-    exit (1) ;
++    char *end ;
++    long req = strtol (argv [2], &end, 10) ;
++
++    if (end == argv [2] || *end != '\0' || req < 0 || req > 255)
++    {
++      fprintf (stderr, "%s: i2cdetect: '%s' is not a port number\n",
++	argv [0], argv [2]) ;
++      return ;
++    }
++    port = (int)req ;
++    if (!i2cPortExists (port))
++    {
++      fprintf (stderr, "%s: i2cdetect: /dev/i2c-%d does not exist\n",
++	argv [0], port) ;
++      return ;
++    }
++  }
++
++  /* The default above is a guess at the header bus, and a kernel is free to
++   * enumerate the controllers differently. Rather than hand i2cdetect a bus
++   * that cannot be opened, fall back to the lowest one that exists. */
++  if (!i2cPortExists (port))
++  {
++    int p, first = -1 ;
++
++    for (p = 0 ; p < 16 ; ++p)
++      if (i2cPortExists (p))
++      {
++	first = p ;
++	break ;
++      }
++    if (first == -1)
++    {
++      fprintf (stderr, "%s: i2cdetect: no /dev/i2c-* found - "
++	"is the i2c-dev module loaded?\n", argv [0]) ;
++      return ;
++    }
++    port = first ;
++
++    /* Name the others rather than leave the impression that the one scanned
++     * is the only bus. They are NOT scanned unasked: an enumerated bus can be
++     * a PMIC or an HDMI DDC channel, and probing addresses on those is what
++     * i2cdetect's own warning is about. Name one to scan it. */
++    fprintf (stderr, "%s: scanning /dev/i2c-%d; also present:", argv [0], port) ;
++    for (p = 0 ; p < 16 ; ++p)
++      if (p != port && i2cPortExists (p))
++	fprintf (stderr, " %d", p) ;
++    fprintf (stderr, "\n") ;
+   }
+-  
+-  port = atoi (argv [2]);
+ 
+   if ((c = findExecutable (I2CDETECT)) == NULL)
+   {
+diff -ruN '--exclude=.git' /tmp/claude-1000/s/754066472740/scratchpad/forks/op/wiringPi/wiringPi.c WiringPi/orangepi/wiringPi/wiringPi.c
+--- /tmp/claude-1000/s/754066472740/scratchpad/forks/op/wiringPi/wiringPi.c	2026-12-30 11:33:38.284000000 +0000
++++ WiringPi/orangepi/wiringPi/wiringPi.c	2026-12-30 12:18:07.624000000 +0000
+@@ -3025,6 +3025,51 @@
+ 	exit (EXIT_FAILURE) ;
+ }
+ 
++/* Alpine is neither Xunlong's image nor Armbian, so neither release file is
++ * ever there and piBoardId() gives up before it reads anything. The BOARD=
++ * value it wants is a fixed property of the board, so it is derived from the
++ * device tree instead and handed back as a stream the existing parser reads
++ * unchanged.
++ *
++ * Tokens are compared whole rather than by prefix, so a longer compatible
++ * string that merely starts with a shorter board's cannot match it:
++ * xunlong,orangepi-zero-plus2 is not an orangepi-zero and wants a different
++ * pin map. strcmp rather than strcasecmp, because device tree compatible
++ * strings are canonically lower case and it avoids depending on strings.h. */
++#ifndef DT_COMPATIBLE_PATH
++#define DT_COMPATIBLE_PATH "/proc/device-tree/compatible"
++#endif
++static FILE *openBoardReleaseFromDT (void)
++{
++	static const struct { const char *compat ; const char *board ; } dtBoards [] =
++	{
++		{ "xunlong,orangepi-zero", "orangepizero" },
++	} ;
++	static char line [64] ;
++	char buf [1024] ;
++	size_t n, pos ;
++	unsigned int i ;
++	FILE *f ;
++
++	if ((f = fopen (DT_COMPATIBLE_PATH, "r")) == NULL)
++		return NULL ;
++	n = fread (buf, 1, sizeof (buf) - 1, f) ;
++	fclose (f) ;
++	if (n == 0)
++		return NULL ;
++	buf [n] = 0 ;
++
++	/* NUL-separated list of strings. */
++	for (pos = 0 ; pos < n ; pos += strlen (&buf [pos]) + 1)
++		for (i = 0 ; i < sizeof (dtBoards) / sizeof (dtBoards [0]) ; ++i)
++			if (strcmp (&buf [pos], dtBoards [i].compat) == 0)
++			{
++				snprintf (line, sizeof (line), "BOARD=%s\n", dtBoards [i].board) ;
++				return fmemopen (line, strlen (line), "r") ;
++			}
++	return NULL ;
++}
++
+ void piBoardId (int * model)
+ {
+ 	FILE *cpuFd ;
+@@ -3035,7 +3080,8 @@
+ 
+ 	if ((cpuFd = fopen ("/etc/orangepi-release", "r")) == NULL)
+ 		if ((cpuFd = fopen ("/etc/armbian-release", "r")) == NULL)
+-			piGpioLayoutOops ("Unable to open /etc/orangepi-release or /etc/armbian-release.");
++			if ((cpuFd = openBoardReleaseFromDT ()) == NULL)
++				piGpioLayoutOops ("Unable to open /etc/orangepi-release or /etc/armbian-release.");
+ 
+ 	while (fgets (line, 40, cpuFd) != NULL)
+ 	if (strncmp (line, "BOARD=", 6) == 0)
