@@ -128,7 +128,7 @@ int softPwmCreate (int pin, int initialValue, int pwmRange)
   if (range [pin] != 0)	// Already running on this pin
     return -1 ;
 
-  if (range <= 0)
+  if (pwmRange <= 0)
     return -1 ;
 
   pinMode      (pin, OUTPUT) ;

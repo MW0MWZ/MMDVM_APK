@@ -120,9 +120,51 @@ diff -ruN '--exclude=.git' /tmp/claude-1000/s/754066472740/scratchpad/forks/op/g
  
    if ((c = findExecutable (I2CDETECT)) == NULL)
    {
+diff -ruN '--exclude=.git' /tmp/claude-1000/s/754066472740/scratchpad/forks/op/wiringPi/oled.c WiringPi/orangepi/wiringPi/oled.c
+--- /tmp/claude-1000/s/754066472740/scratchpad/forks/op/wiringPi/oled.c	2026-12-30 11:33:38.283000000 +0000
++++ WiringPi/orangepi/wiringPi/oled.c	2026-12-30 12:55:29.557878877 +0000
+@@ -109,7 +109,7 @@
+ // put string to one of the 8 pages (128x8 px) 
+ void oled_putstr(struct display_info *disp, uint8_t line, uint8_t *str) {
+ 	uint8_t a;
+-	int slen = strlen(str);
++	int slen = strlen((const char *)str);
+ 	uint8_t fwidth = disp->font.width;
+ 	uint8_t foffset = disp->font.offset;
+ 	uint8_t fspacing = disp->font.spacing;
+diff -ruN '--exclude=.git' /tmp/claude-1000/s/754066472740/scratchpad/forks/op/wiringPi/w25q64.c WiringPi/orangepi/wiringPi/w25q64.c
+--- /tmp/claude-1000/s/754066472740/scratchpad/forks/op/wiringPi/w25q64.c	2026-12-30 11:33:38.283000000 +0000
++++ WiringPi/orangepi/wiringPi/w25q64.c	2026-12-30 12:55:39.177660721 +0000
+@@ -187,7 +187,7 @@
+   uint8_t *data;
+   int rc;
+ 
+-  data = (char*)malloc(n+4);
++  data = (uint8_t*)malloc(n+4);
+   data[0] = CMD_READ_DATA;
+   data[1] = (addr>>16) & 0xFF;     // A23-A16
+   data[2] = (addr>>8) & 0xFF;      // A15-A08
+@@ -208,7 +208,7 @@
+   uint8_t *data;
+   int rc;
+ 
+-  data = (char*)malloc(n+5);
++  data = (uint8_t*)malloc(n+5);
+   data[0] = CMD_FAST_READ;
+   data[1] = (addr>>16) & 0xFF;     // A23-A16
+   data[2] = (addr>>8) & 0xFF;      // A15-A08
+@@ -347,7 +347,7 @@
+     return 0;  
+   }
+ 
+-  data = (char*)malloc(n+4);
++  data = (uint8_t*)malloc(n+4);
+   data[0] = CMD_PAGE_PROGRAM;
+   data[1] = (addr>>16) & 0xff;
+   data[2] = (addr>>8) & 0xff;
 diff -ruN '--exclude=.git' /tmp/claude-1000/s/754066472740/scratchpad/forks/op/wiringPi/wiringPi.c WiringPi/orangepi/wiringPi/wiringPi.c
 --- /tmp/claude-1000/s/754066472740/scratchpad/forks/op/wiringPi/wiringPi.c	2026-12-30 11:33:38.284000000 +0000
-+++ WiringPi/orangepi/wiringPi/wiringPi.c	2026-12-30 12:18:07.624000000 +0000
++++ WiringPi/orangepi/wiringPi/wiringPi.c	2026-12-30 12:55:12.959000000 +0000
 @@ -3025,6 +3025,51 @@
  	exit (EXIT_FAILURE) ;
  }
@@ -185,3 +227,21 @@ diff -ruN '--exclude=.git' /tmp/claude-1000/s/754066472740/scratchpad/forks/op/w
  
  	while (fgets (line, 40, cpuFd) != NULL)
  	if (strncmp (line, "BOARD=", 6) == 0)
+@@ -3644,7 +3690,7 @@
+ 			regval = readR(RK3588_CH_CTRL);
+ 
+ 			//modifine clk
+-			regval = regval = readR(RK3588_CH_CTRL);
++			regval = readR(RK3588_CH_CTRL);
+ 			regval &= ~(0xff << RK3588_SCALE);
+ 			regval |= (val << RK3588_SCALE);
+ 			writeR(regval, RK3588_CH_CTRL);
+@@ -3756,7 +3802,7 @@
+ 			regval = readR(RK3566_CH_CTRL);
+ 
+ 			//modifine clk
+-			regval = regval = readR(RK3566_CH_CTRL);
++			regval = readR(RK3566_CH_CTRL);
+ 			regval &= ~(0xff << RK3566_SCALE);
+ 			regval |= (val << RK3566_SCALE);
+ 			writeR(regval, RK3566_CH_CTRL);

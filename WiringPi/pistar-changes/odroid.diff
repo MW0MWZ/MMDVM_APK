@@ -126,3 +126,15 @@ diff -ruN '--exclude=.git' /tmp/claude-1000/s/754066472740/scratchpad/hk/wiringP
  	if ((c = findExecutable (I2CDETECT)) == NULL) {
  		fprintf (stderr, "%s: Unable to find i2cdetect command: %s\n", argv [0], strerror (errno)) ;
  		return ;
+diff -ruN '--exclude=.git' /tmp/claude-1000/s/754066472740/scratchpad/hk/wiringPi/wiringPi/wiringPi.c WiringPi/odroid/wiringPi/wiringPi.c
+--- /tmp/claude-1000/s/754066472740/scratchpad/hk/wiringPi/wiringPi/wiringPi.c	2026-12-30 00:50:42.945000000 +0000
++++ WiringPi/odroid/wiringPi/wiringPi.c	2026-12-30 12:55:12.960486435 +0000
+@@ -1193,7 +1193,7 @@
+ 		if (wiringPiFindNode (pin) != NULL)
+ 			(void)wiringPiFailure (WPI_FATAL, "wiringPiNewNode: Pin %d overlaps with existing definition\n", pin) ;
+ 
+-	node = (struct wiringPiNodeStruct *)calloc (sizeof (struct wiringPiNodeStruct), 1) ;	// calloc zeros
++	node = (struct wiringPiNodeStruct *)calloc (1, sizeof (struct wiringPiNodeStruct)) ;	// calloc zeros
+ 	if (node == NULL)
+ 		(void)wiringPiFailure (WPI_FATAL, "wiringPiNewNode: Unable to allocate memory: %s\n", strerror (errno)) ;
+ 

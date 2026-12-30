@@ -3690,7 +3690,7 @@ void orangepi_pwm_set_clk(int pin,int clk)
 			regval = readR(RK3588_CH_CTRL);
 
 			//modifine clk
-			regval = regval = readR(RK3588_CH_CTRL);
+			regval = readR(RK3588_CH_CTRL);
 			regval &= ~(0xff << RK3588_SCALE);
 			regval |= (val << RK3588_SCALE);
 			writeR(regval, RK3588_CH_CTRL);
@@ -3802,7 +3802,7 @@ void orangepi_pwm_set_clk(int pin,int clk)
 			regval = readR(RK3566_CH_CTRL);
 
 			//modifine clk
-			regval = regval = readR(RK3566_CH_CTRL);
+			regval = readR(RK3566_CH_CTRL);
 			regval &= ~(0xff << RK3566_SCALE);
 			regval |= (val << RK3566_SCALE);
 			writeR(regval, RK3566_CH_CTRL);

@@ -48,10 +48,34 @@ diffs are the audit trail; they are not applied by anything.
   point reported "Unable to determine board revision". The `BOARD=` value is now
   derived from the device tree when neither file is there. A release file still
   wins when present, so an Armbian host is unaffected.
+- **nanopi** — `softPwmCreate()` validated the wrong thing: the guard read
+  `if (range <= 0)` where the argument is `pwmRange`, so it compared the static
+  `range[]` array's address with zero and could never fire. A caller passing a
+  range of zero or less got through and set `range[pin] = 0`, which then defeats
+  both the "already running on this pin" guard and `softPwmStop()`. Both other
+  forks already test `pwmRange` here, which is what shows this was a slip.
+- **orangepi** — two `regval = regval = readR(...)` double assignments in the
+  RK3588 and RK3566 clock paths, which modify the same object twice with no
+  sequence point between, and four `char *`/`uint8_t *` signedness mismatches in
+  `oled.c` and `w25q64.c`.
+- **nanopi, odroid** — `calloc(sizeof(x), 1)` had its arguments transposed, and
+  four `if (p = strtok(...))` assignments in board detection were
+  unparenthesised, which makes a deliberate assignment unreadable from a
+  mistyped `==`.
 - **All three** — upstream's own `.gitignore` files were removed. They exist to
   hide upstream's build output, they have no effect on a build, and two of them
   matched files upstream tracked anyway (`*.in`, `debian-template/wiringPi`),
   which would have dropped those files from this repository silently.
+
+Those came out of compiling all three with `-Wall -Wextra -O2` in the same
+Alpine armhf container the packages are built in. What is deliberately **not**
+fixed is the cosmetic remainder: unused parameters, variables and functions,
+nearly all of them in Rockchip code paths or the `w25q64` SPI-flash driver that
+no Pi-Star board reaches, and two `-Wmissing-braces` in `font.h` where the flat
+initialiser is valid C with correct semantics and bracing it would rewrite
+hundreds of lines of font data. The `rc set but not used` run in `w25q64.c`
+discards SPI transfer results, which is an error-handling design question in
+that driver rather than a warning to silence.
 
 ## What is still done at build time
 

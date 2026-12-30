@@ -104,7 +104,19 @@ diff -ruN '--exclude=.git' /tmp/claude-1000/s/754066472740/scratchpad/forks/np/g
  		    fprintf (stderr, "%s: Unable to find i2cdetect command: %s\n", argv [0], strerror (errno)) ;
 diff -ruN '--exclude=.git' /tmp/claude-1000/s/754066472740/scratchpad/forks/np/wiringPi/boardtype_friendlyelec.c WiringPi/nanopi/wiringPi/boardtype_friendlyelec.c
 --- /tmp/claude-1000/s/754066472740/scratchpad/forks/np/wiringPi/boardtype_friendlyelec.c	2026-12-30 11:33:37.540832450 +0000
-+++ WiringPi/nanopi/wiringPi/boardtype_friendlyelec.c	2026-12-30 12:17:52.142345160 +0000
++++ WiringPi/nanopi/wiringPi/boardtype_friendlyelec.c	2026-12-30 12:55:12.959923443 +0000
+@@ -124,9 +124,9 @@
+                 #define GetKeyValue(isGot,valP,keyName,buff,buffLen) \
+                 if (isGot==0) { \
+                     strcpy(line2, line); \
+-                    if (valP=strtok(line2, ":")) { \
++                    if ((valP=strtok(line2, ":"))) { \
+                         if (strncasecmp(valP,keyName,strlen(keyName))==0) { \
+-                            if (valP=strtok(0, ":")) { \
++                            if ((valP=strtok(0, ":"))) { \
+                                 memset(buff,0,buffLen); \
+                                 strncpy(buff,valP,buffLen-1); \
+                                 isGot=1; \
 @@ -149,6 +149,52 @@
  }
  
@@ -168,9 +180,43 @@ diff -ruN '--exclude=.git' /tmp/claude-1000/s/754066472740/scratchpad/forks/np/w
      }
  
      while (!feof(f)) {
+@@ -180,10 +225,10 @@
+             n = strlen(line);
+             if (n > 0) {
+                 //LOGD("LINE: %s\n", line);
+-                if (p = strtok(line, ":")) {
++                if ((p = strtok(line, ":"))) {
+                     if (strncasecmp(p, sunxi_board_id_fieldname, strlen(sunxi_board_id_fieldname)) == 0) {
+                         //LOGD("\t\tkey=\"%s\"\n", p);
+-                        if (p = strtok(0, ":")) {
++                        if ((p = strtok(0, ":"))) {
+                             //LOGD("\t\tv=\"%s\"\n", p);
+                             memset(boardId,0,boardIdMaxLen);
+                             strncpy(boardId, p, boardIdMaxLen-1);
+diff -ruN '--exclude=.git' /tmp/claude-1000/s/754066472740/scratchpad/forks/np/wiringPi/softPwm.c WiringPi/nanopi/wiringPi/softPwm.c
+--- /tmp/claude-1000/s/754066472740/scratchpad/forks/np/wiringPi/softPwm.c	2026-12-30 11:33:37.541000000 +0000
++++ WiringPi/nanopi/wiringPi/softPwm.c	2026-12-30 12:55:12.957053662 +0000
+@@ -128,7 +128,7 @@
+   if (range [pin] != 0)	// Already running on this pin
+     return -1 ;
+ 
+-  if (range <= 0)
++  if (pwmRange <= 0)
+     return -1 ;
+ 
+   pinMode      (pin, OUTPUT) ;
 diff -ruN '--exclude=.git' /tmp/claude-1000/s/754066472740/scratchpad/forks/np/wiringPi/wiringPi.c WiringPi/nanopi/wiringPi/wiringPi.c
 --- /tmp/claude-1000/s/754066472740/scratchpad/forks/np/wiringPi/wiringPi.c	2026-12-30 11:33:37.541000000 +0000
-+++ WiringPi/nanopi/wiringPi/wiringPi.c	2026-12-30 12:17:07.017175125 +0000
++++ WiringPi/nanopi/wiringPi/wiringPi.c	2026-12-30 12:55:12.960296252 +0000
+@@ -1949,7 +1949,7 @@
+         if (wiringPiFindNode(pin) != NULL)
+             (void)wiringPiFailure(WPI_FATAL, "wiringPiNewNode: Pin %d overlaps with existing definition\n", pin);
+ 
+-    node = (struct wiringPiNodeStruct *) calloc(sizeof (struct wiringPiNodeStruct), 1); // calloc zeros
++    node = (struct wiringPiNodeStruct *) calloc(1, sizeof (struct wiringPiNodeStruct)); // calloc zeros
+     if (node == NULL) {
+         (void)wiringPiFailure(WPI_FATAL, "wiringPiNewNode: Unable to allocate memory: %s\n", strerror(errno));
+     } else {
 @@ -2473,7 +2473,7 @@
  
      if (pinToGpio == 0 || physToGpio == 0) {

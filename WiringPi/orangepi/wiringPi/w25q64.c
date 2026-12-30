@@ -187,7 +187,7 @@ uint16_t W25Q64_read(uint32_t addr,uint8_t *buf,uint16_t n){
   uint8_t *data;
   int rc;
 
-  data = (char*)malloc(n+4);
+  data = (uint8_t*)malloc(n+4);
   data[0] = CMD_READ_DATA;
   data[1] = (addr>>16) & 0xFF;     // A23-A16
   data[2] = (addr>>8) & 0xFF;      // A15-A08
@@ -208,7 +208,7 @@ uint16_t W25Q64_fastread(uint32_t addr,uint8_t *buf,uint16_t n) {
   uint8_t *data;
   int rc;
 
-  data = (char*)malloc(n+5);
+  data = (uint8_t*)malloc(n+5);
   data[0] = CMD_FAST_READ;
   data[1] = (addr>>16) & 0xFF;     // A23-A16
   data[2] = (addr>>8) & 0xFF;      // A15-A08
@@ -347,7 +347,7 @@ uint16_t W25Q64_pageWrite(uint16_t sect_no, uint16_t inaddr, uint8_t* buf, uint8
     return 0;  
   }
 
-  data = (char*)malloc(n+4);
+  data = (uint8_t*)malloc(n+4);
   data[0] = CMD_PAGE_PROGRAM;
   data[1] = (addr>>16) & 0xff;
   data[2] = (addr>>8) & 0xff;
