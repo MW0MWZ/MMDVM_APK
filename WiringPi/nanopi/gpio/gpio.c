@@ -314,6 +314,65 @@ static void doI2Cdetect (int argc, char *argv [])
   char command [128] ;
   struct stat statBuf ;
 
+  /* Resolve the bus BEFORE the branch below. piBoardRev returns BPRVER for
+   * every Allwinner NanoPi bar the A64, so that branch - not the else - is
+   * what an H3 board such as the Neo actually runs, and it used to scan a
+   * hardcoded bus 0 without ever reading argv. An explicit port was silently
+   * ignored: "gpio i2cdetect 1" reported bus 0's devices as if they were bus
+   * 1's, and a bus that does not exist printed a table instead of saying so. */
+  if (argc >= 3)
+  {
+    char *end ;
+    long req = strtol (argv [2], &end, 10) ;
+
+    if (end == argv [2] || *end != '\0' || req < 0 || req > 255)
+    {
+      fprintf (stderr, "%s: i2cdetect: '%s' is not a port number\n",
+	argv [0], argv [2]) ;
+      return ;
+    }
+    port = (int)req ;
+    if (!i2cPortExists (port))
+    {
+      fprintf (stderr, "%s: i2cdetect: /dev/i2c-%d does not exist\n",
+	argv [0], port) ;
+      return ;
+    }
+  }
+
+  /* piBoardRev's answer is a guess at the header bus, and a kernel is free to
+   * enumerate the controllers differently. Rather than hand i2cdetect a bus
+   * that cannot be opened, fall back to the lowest one that exists. */
+  if (!i2cPortExists (port))
+  {
+    int p, first = -1 ;
+
+    for (p = 0 ; p < 16 ; ++p)
+      if (i2cPortExists (p))
+      {
+	first = p ;
+	break ;
+      }
+    if (first == -1)
+    {
+      fprintf (stderr, "%s: i2cdetect: no /dev/i2c-* found - "
+	"is the i2c-dev module loaded?\n", argv [0]) ;
+      return ;
+    }
+    port = first ;
+
+    /* Name the others rather than leave the impression that the one scanned
+     * is the only bus. They are NOT scanned unasked: an enumerated bus can be
+     * a PMIC or an HDMI DDC channel, and probing addresses on those is what
+     * i2cdetect's own warning is about. Name one to scan it. */
+    fprintf (stderr, "%s: scanning /dev/i2c-%d; also present:",
+      argv [0], port) ;
+    for (p = 0 ; p < 16 ; ++p)
+      if (p != port && i2cPortExists (p))
+	fprintf (stderr, " %d", p) ;
+    fprintf (stderr, "\n") ;
+  }
+
 	/*add for BananaPro by LeMaker team*/
 	if(BPRVER == piBoardRev())   
 	{
@@ -332,70 +391,12 @@ static void doI2Cdetect (int argc, char *argv [])
 
 		sprintf (command, "%s -y %d", I2CDETECT, 2) ;
 #endif
-		sprintf (command, "%s -y %d", I2CDETECT, 0) ;
+		sprintf (command, "%s -y %d", I2CDETECT, port) ;
 		if (system (command) < 0)
 		  fprintf (stderr, "%s: Unable to run i2cdetect: %s\n", argv [0], strerror (errno)) ;
 	}
 	else
 	{
-		  /* An explicit port wins. The usage message offered none and argv
-		   * was never read, so the bus came solely from piBoardRev above -
-		   * and on a board where that bus does not exist, nothing could be
-		   * scanned at all whatever was asked for. */
-		  if (argc >= 3)
-		  {
-		    char *end ;
-		    long req = strtol (argv [2], &end, 10) ;
-
-		    if (end == argv [2] || *end != '\0' || req < 0 || req > 255)
-		    {
-		      fprintf (stderr, "%s: i2cdetect: '%s' is not a port number\n",
-			argv [0], argv [2]) ;
-		      return ;
-		    }
-		    port = (int)req ;
-		    if (!i2cPortExists (port))
-		    {
-		      fprintf (stderr, "%s: i2cdetect: /dev/i2c-%d does not exist\n",
-			argv [0], port) ;
-		      return ;
-		    }
-		  }
-
-		  /* piBoardRev's answer is a guess at the header bus, and a kernel is
-		   * free to enumerate the controllers differently. Rather than hand
-		   * i2cdetect a bus that cannot be opened, fall back to the lowest
-		   * one that exists. */
-		  if (!i2cPortExists (port))
-		  {
-		    int p, first = -1 ;
-
-		    for (p = 0 ; p < 16 ; ++p)
-		      if (i2cPortExists (p))
-		      {
-			first = p ;
-			break ;
-		      }
-		    if (first == -1)
-		    {
-		      fprintf (stderr, "%s: i2cdetect: no /dev/i2c-* found - "
-			"is the i2c-dev module loaded?\n", argv [0]) ;
-		      return ;
-		    }
-		    port = first ;
-
-		    /* Name the others rather than leave the impression that the one
-		     * scanned is the only bus. They are NOT scanned unasked: an
-		     * enumerated bus can be a PMIC or an HDMI DDC channel, and
-		     * probing addresses on those is what i2cdetect's own warning is
-		     * about. Name one to scan it. */
-		    fprintf (stderr, "%s: scanning /dev/i2c-%d; also present:",
-		      argv [0], port) ;
-		    for (p = 0 ; p < 16 ; ++p)
-		      if (p != port && i2cPortExists (p))
-			fprintf (stderr, " %d", p) ;
-		    fprintf (stderr, "\n") ;
-		  }
 
 		  if (stat (I2CDETECT, &statBuf) < 0)
 		  {
