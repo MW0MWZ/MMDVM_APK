@@ -30,6 +30,9 @@
 #   KEY_PUB           public key, default keys/hamradio.rsa.pub
 #   VERSIONS_TO_KEEP  default 5
 #   SKIP_CLEANUP      "true" keeps every version (a manual run's choice)
+#   DROP_VERSIONS     <name>-<version> entries to withdraw from the
+#                     repository, for a version that must go rather than
+#                     age out - see the note at the call site
 #   ATTEMPTS          default 5
 
 set -euo pipefail
@@ -112,6 +115,40 @@ for ((attempt = 1; attempt <= ATTEMPTS; attempt++)); do
 	: >"$PUBLISH_NOTES"
 
 	"$@" "$DIR"
+
+	# DROP_VERSIONS withdraws published versions by name and version, before
+	# the indexes are rebuilt. prune-packages.sh cannot do this: it keeps the
+	# NEWEST versions, so a package whose numbering goes DOWN has its new build
+	# deleted as the oldest while the superseded ones stay and keep winning.
+	# That is what the board wiringPi ports did when they stopped borrowing
+	# upstream WiringPi's 3.20 and started publishing their own 2.20, 2.58 and
+	# 3.17.1.
+	# Each entry is <name>-<version>, never a bare name, so withdrawing one
+	# version cannot take a package's whole history with it. The version this
+	# run just built is untouched unless it is named.
+	if [ -n "${DROP_VERSIONS:-}" ]; then
+		dropped=0
+		for spec in $DROP_VERSIONS; do
+			case "$spec" in
+			*-[0-9]*) ;;
+			*)
+				echo "Error: DROP_VERSIONS entry '$spec' is not <name>-<version>" >&2
+				exit 1
+				;;
+			esac
+			shopt -s nullglob
+			for f in "$DIR"/v*/community/*/"$spec"-r*.apk; do
+				echo "  withdraw ${f#"$DIR"/}"
+				rm -f -- "$f"
+				dropped=$((dropped + 1))
+			done
+			shopt -u nullglob
+		done
+		echo "DROP_VERSIONS: withdrew $dropped package files"
+		if [ "$dropped" != "0" ]; then
+			echo "Withdrew $dropped package files: $DROP_VERSIONS" >>"$PUBLISH_NOTES"
+		fi
+	fi
 
 	DELETED=0
 	FREED=0MB
