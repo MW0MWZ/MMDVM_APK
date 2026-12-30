@@ -98,7 +98,24 @@ prepare() {
 	msg "Cloning Hardkernel wiringPi from $giturl"
 	git clone "$giturl" "$srcdir/wiringPi"
 	cd "$srcdir/wiringPi"
+	# Pin the tree. _gitcommit was being written by the build pipeline and then
+	# never used, so the package silently tracked whatever master happened to
+	# be - which also means a patch could not be relied on to apply. Checking
+	# it out makes the build reproducible and the patch below meaningful.
+	git checkout -q "$_gitcommit" || {
+		error "could not check out $_gitcommit"
+		return 1
+	}
 	msg "Hardkernel wiringPi git version: $(git describe --tags --always)"
+
+	# gpio i2cdetect ignored the port it was given and took the bus from a
+	# per-model table written for Hardkernel's kernels. On a mainline kernel
+	# the XU4 has no /dev/i2c-0, which is what that table yields, so no bus on
+	# the board could be scanned at all. See the patch header.
+	patch -p1 -i "$startdir/0001-gpio-i2cdetect-honour-the-port-argument.patch" || {
+		error "the i2cdetect port patch did not apply - has gpio.c changed upstream?"
+		return 1
+	}
 
 	[ -f wiringPi/odroidxu3.c ] || {
 		error "odroidxu3.c is gone from upstream - the XU3/XU4 board support this package exists for"
@@ -198,6 +215,14 @@ check() {
 	}
 	readelf -d "$g" | grep -q "libwiringPi.so.$_soname" || {
 		error "gpio does not link libwiringPi.so.$_soname"
+		return 1
+	}
+
+	# The i2cdetect patch must be in the binary that ships, not merely applied
+	# to the tree. A patch that stops applying is caught in prepare(); this
+	# catches one that applies to a file the build no longer compiles in.
+	strings "$g" | grep -q "is not a port number" || {
+		error "the gpio binary does not carry the i2cdetect port fix"
 		return 1
 	}
 }

@@ -1,0 +1,109 @@
+From: Andy Taylor (MW0MWZ) <andy@mw0mwz.co.uk>
+Copyright 2026 Andy Taylor (MW0MWZ)
+Subject: gpio: make i2cdetect honour the port it is given
+
+"gpio i2cdetect <port>" advertised a port argument in its usage string but
+never read argc or argv: the bus came solely from a per-model table written
+for Hardkernel's own kernels. For MODEL_ODROID_XU3 - which covers the XU3,
+XU3-Lite, XU4, HC1 and HC2 - that table picks bus 0 on any kernel from 5.x
+upwards. A mainline kernel has no /dev/i2c-0 on these boards at all and brings
+the 30-pin header out on i2c-1, so every scan failed with "Could not open file
+/dev/i2c-0" whatever port was asked for, and no bus could be scanned.
+
+This reads the argument when one is given, validates it, and otherwise keeps
+the model table's answer. If the resulting bus does not exist - because the
+kernel numbers them differently, or because the model was not recognised, which
+previously left the variable uninitialised - the lowest bus that does exist is
+used instead, and the others are named on stderr.
+
+The others are deliberately not scanned unasked. On an Odroid XU4 the
+enumerated buses are the two header ones plus the HDMI DDC channel and the
+PMIC, and probing addresses on a PMIC is precisely what i2cdetect warns about.
+Discoverability without touching them: name one and it is scanned.
+
+diff --git a/gpio/gpio.c b/gpio/gpio.c
+index b1f60a0..51b320d 100644
+--- a/gpio/gpio.c
++++ b/gpio/gpio.c
+@@ -194,9 +194,17 @@ static void doUnLoad (int UNU argc, char *argv [])
+  *	Run the i2cdetect command with the right runes for this Pi revision
+  *********************************************************************************
+  */
+-static void doI2Cdetect (UNU int argc, char *argv [])
++static int i2cPortExists (int port)
+ {
+-	int model, rev, mem, maker, overVolted, port;
++	char path [32] ;
++
++	snprintf (path, sizeof (path), "/dev/i2c-%d", port) ;
++	return access (path, F_OK) == 0 ;
++}
++
++static void doI2Cdetect (int argc, char *argv [])
++{
++	int model, rev, mem, maker, overVolted, port = -1;
+ 	char *c, *command ;
+ 
+ 	piBoardId(&model, &rev, &mem, &maker, &overVolted);
+@@ -230,6 +238,61 @@ static void doI2Cdetect (UNU int argc, char *argv [])
+ 		break;
+ 	}
+ 
++	/* An explicit port wins. The usage message has always advertised one
++	 * ("gpio i2cd/i2cdetect port") but argc and argv were ignored, so every
++	 * board was scanned on whichever bus the table above names - and on a
++	 * board where that bus does not exist, nothing could be scanned at all. */
++	if (argc >= 3) {
++		char *end ;
++		long req = strtol (argv [2], &end, 10) ;
++
++		if (end == argv [2] || *end != '\0' || req < 0 || req > 255) {
++			fprintf (stderr, "%s: i2cdetect: '%s' is not a port number\n",
++				argv [0], argv [2]) ;
++			return ;
++		}
++		port = (int)req ;
++		if (!i2cPortExists (port)) {
++			fprintf (stderr, "%s: i2cdetect: /dev/i2c-%d does not exist\n",
++				argv [0], port) ;
++			return ;
++		}
++	}
++
++	/* The table above is written for Hardkernel's own kernels. A mainline
++	 * kernel enumerates the controllers differently - an XU4 running mainline
++	 * has no /dev/i2c-0 at all and carries its 40-pin header on i2c-1 - and an
++	 * unrecognised model leaves no port at all. Either way, fall back to the
++	 * lowest bus that exists rather than handing i2cdetect one that cannot be
++	 * opened. */
++	if (port == -1 || !i2cPortExists (port)) {
++		int p, first = -1 ;
++
++		for (p = 0 ; p < 16 ; ++p) {
++			if (!i2cPortExists (p))
++				continue ;
++			if (first == -1)
++				first = p ;
++		}
++		if (first == -1) {
++			fprintf (stderr, "%s: i2cdetect: no /dev/i2c-* found - "
++				"is the i2c-dev module loaded?\n", argv [0]) ;
++			return ;
++		}
++		port = first ;
++
++		/* Say which others exist rather than leave the impression that the
++		 * one scanned is the only bus. They are NOT scanned unasked: on an
++		 * Odroid the enumerated buses include the PMIC and the HDMI DDC
++		 * channel, and probing addresses on those is the kind of thing
++		 * i2cdetect's own warning is about. Name one to scan it. */
++		fprintf (stderr, "%s: scanning /dev/i2c-%d; also present:", argv [0], port) ;
++		for (p = 0 ; p < 16 ; ++p)
++			if (p != port && i2cPortExists (p))
++				fprintf (stderr, " %d", p) ;
++		fprintf (stderr, "\n") ;
++	}
++
+ 	if ((c = findExecutable (I2CDETECT)) == NULL) {
+ 		fprintf (stderr, "%s: Unable to find i2cdetect command: %s\n", argv [0], strerror (errno)) ;
+ 		return ;
