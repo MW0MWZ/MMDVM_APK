@@ -4,6 +4,7 @@ built dstarclients _gitcommit=ba7af1c
 built dstarrepeater _gitcommit=d845b49
 built fmclients _gitcommit=38c27d3
 built mmdvmhost _cal_gitcommit=888aa8e,_display_gitcommit=ede9a9b,_gitcommit=3d7f5c1,_info_gitcommit=69d6c09,_oled_gitcommit=1163985
+tried mmdvmhost _cal_gitcommit=888aa8e,_display_gitcommit=de720a0,_gitcommit=3d7f5c1,_info_gitcommit=69d6c09,_oled_gitcommit=fd3aeec 1
 built musl-armhf-compat -
 built nxdnclients _gitcommit=1dd5383,_mmdvm_cm_gitcommit=1dd5383,_nxdnclients_gitcommit=3add53b
 built p25clients _gitcommit=b7f7ff6
